@@ -1015,20 +1015,74 @@ public final class DevScreenshotHarness {
 				screenshot(mc, "drawers-moving-" + tick);
 			if (tick == 160)
 				server.execute(() -> {
-					for (net.minecraft.world.entity.Entity e : server.overworld().getAllEntities())
-						if (e instanceof com.simibubi.create.content.contraptions.AbstractContraptionEntity ce && ce.getContraption() != null) {
-							ItemStack rest = com.simibubi.create.foundation.transfer.item.ItemHandlerHelper.insertItemStacked(
-								ce.getContraption().getStorage().getAllItems(), new ItemStack(Items.COBBLESTONE, 100), false);
-							Create.LOGGER.info("[harness] drawers: inserted into moving contraption, rest {}", rest);
-						}
+					var ce = own(server);
+					if (ce == null)
+						return;
+					ItemStack rest = com.simibubi.create.foundation.transfer.item.ItemHandlerHelper.insertItemStacked(
+						ce.getContraption().getStorage().getAllItems(), new ItemStack(Items.COBBLESTONE, 100), false);
+					Create.LOGGER.info("[harness] drawers: inserted into moving contraption, rest {}", rest);
 				});
 			if (tick == 190)
 				screenshot(mc, "drawers-moving-after-insert");
-			if (tick == 200) {
+			// late tracking: leave tracking range, change the drawer while no client sees it, come back
+			if (tick == 195)
+				server.execute(() -> server.getPlayerList().getPlayer(mc.player.getUUID()).teleportTo(ORIGIN.getX() + 900.5, ORIGIN.getY() + 3, ORIGIN.getZ()));
+			if (tick == 260)
+				server.execute(() -> {
+					var ce = own(server);
+					if (ce == null)
+						return;
+					ItemStack rest = com.simibubi.create.foundation.transfer.item.ItemHandlerHelper.insertItemStacked(
+						ce.getContraption().getStorage().getAllItems(), new ItemStack(Items.DIAMOND, 50), false);
+					Create.LOGGER.info("[harness] drawers: inserted 50 diamonds while untracked, rest {}, tracked by {} player(s)",
+						rest, ((net.minecraft.server.level.ServerLevel) ce.level()).getChunkSource().chunkMap.getPlayers(ce.chunkPosition(), false).size());
+				});
+			if (tick == 270)
+				server.execute(() -> {
+					var ce = own(server);
+					if (ce == null)
+						return;
+					BlockPos quad = null;
+					for (var entry : ce.getContraption().getBlocks().entrySet())
+						if (BuiltInRegistries.BLOCK.getKey(entry.getValue().state().getBlock()).getPath().equals("quad_drawer"))
+							quad = entry.getKey();
+					var front = ce.toGlobalVector(net.minecraft.world.phys.Vec3.atCenterOf(quad), 1);
+					server.getPlayerList().getPlayer(mc.player.getUUID())
+						.teleportTo(server.overworld(), front.x + 2.6, front.y - 0.6, front.z - 1.6, 58, 4);
+				});
+			if (tick == 330) {
+				screenshot(mc, "drawers-late-tracking");
+				for (var ce : mc.level.getEntitiesOfClass(com.simibubi.create.content.contraptions.AbstractContraptionEntity.class,
+					new net.minecraft.world.phys.AABB(ORIGIN).inflate(40)))
+					for (var entry : ce.getContraption().getBlocks().entrySet())
+						if (BuiltInRegistries.BLOCK.getKey(entry.getValue().state().getBlock()).getPath().equals("quad_drawer")) {
+							var be = ce.getContraption().getBlockEntityClientSide(entry.getKey());
+							StringBuilder counts = new StringBuilder();
+							if (be != null) {
+								var tag = be.saveCustomOnly(mc.level.registryAccess());
+								for (var t : tag.getList("items", 10))
+									counts.append(((net.minecraft.nbt.CompoundTag) t).getCompound("item").getString("id")).append('=')
+										.append(((net.minecraft.nbt.CompoundTag) t).getLong("amount")).append(' ');
+							}
+							Create.LOGGER.info("[harness] drawers: client drawer front after re-tracking: {}", be == null ? "no render block entity" : counts);
+						}
+			}
+			if (tick == 340) {
 				Create.LOGGER.info("[harness] done");
 				done = true;
 				mc.stop();
 			}
+		}
+
+		/** This harness's contraption: the one carrying its quad drawer (the dev world keeps others from earlier runs). */
+		private static com.simibubi.create.content.contraptions.AbstractContraptionEntity own(MinecraftServer server) {
+			for (var ce : server.overworld().getEntitiesOfClass(com.simibubi.create.content.contraptions.AbstractContraptionEntity.class,
+				new net.minecraft.world.phys.AABB(ORIGIN).inflate(40)))
+				if (ce.getContraption() != null && ce.getContraption().getBlocks().values().stream()
+					.anyMatch(i -> BuiltInRegistries.BLOCK.getKey(i.state().getBlock()).getPath().equals("quad_drawer")))
+					return ce;
+			Create.LOGGER.error("[harness] drawers: own contraption not found");
+			return null;
 		}
 
 		private static void build(MinecraftServer server) {
@@ -1039,8 +1093,8 @@ public final class DevScreenshotHarness {
 			player.onUpdateAbilities();
 			level.setDayTime(6000);
 			for (net.minecraft.world.entity.Entity e : level.getEntitiesOfClass(com.simibubi.create.content.contraptions.AbstractContraptionEntity.class,
-				new net.minecraft.world.phys.AABB(ORIGIN).inflate(30)))
-				e.discard(); // leftovers from an earlier run
+				new net.minecraft.world.phys.AABB(ORIGIN).inflate(120)))
+				e.discard(); // leftovers from earlier runs (of this and the other contraption harness modes)
 			for (int x = -6; x <= 6; x++)
 				for (int z = -3; z <= LENGTH + 3; z++) {
 					level.setBlockAndUpdate(ORIGIN.offset(x, -1, z), Blocks.SMOOTH_STONE.defaultBlockState());
@@ -1126,6 +1180,9 @@ public final class DevScreenshotHarness {
 				screenshot(mc, "terminal-access-point-gui");
 			if (tick == 215) {
 				mc.player.closeContainer();
+				server.execute(() -> afterDisassembly(server));
+			}
+			if (tick == 225) {
 				Create.LOGGER.info("[harness] done");
 				done = true;
 				mc.stop();
@@ -1135,7 +1192,8 @@ public final class DevScreenshotHarness {
 		private static com.simibubi.create.content.contraptions.AbstractContraptionEntity contraption(MinecraftServer server) {
 			for (net.minecraft.world.entity.Entity e : server.overworld().getAllEntities())
 				if (e instanceof com.simibubi.create.content.contraptions.AbstractContraptionEntity ce && ce.getContraption() != null
-					&& ce.distanceToSqr(ORIGIN.getX(), ORIGIN.getY(), ORIGIN.getZ() + LENGTH / 2.0) < 30 * 30)
+					&& ce.distanceToSqr(ORIGIN.getX(), ORIGIN.getY(), ORIGIN.getZ() + LENGTH / 2.0) < 30 * 30
+					&& ce.getContraption().getBlocks().values().stream().anyMatch(i -> i.state().is(com.tom.storagemod.Content.terminal.get())))
 					return ce;
 			return null;
 		}
@@ -1155,6 +1213,34 @@ public final class DevScreenshotHarness {
 					return;
 				}
 			Create.LOGGER.error("[harness] terminal: no {} on the contraption", path);
+		}
+
+		/** A terminal left open across disassembly must not move items any more (they were copied into the placed blocks). */
+		private static void afterDisassembly(MinecraftServer server) {
+			var ce = contraption(server);
+			if (ce == null) {
+				Create.LOGGER.error("[harness] terminal: no contraption to disassemble");
+				return;
+			}
+			BlockPos terminalPos = null;
+			for (var entry : ce.getContraption().getBlocks().entrySet())
+				if (entry.getValue().state().is(com.tom.storagemod.Content.terminal.get()))
+					terminalPos = entry.getKey();
+			var terminal = new com.simibubi.create.compat.tomsstorage.ContraptionTerminal(ce, terminalPos, null);
+			int before = terminal.getStacks().size();
+			ce.disassemble();
+			var pulled = terminal.pullStack(new com.tom.storagemod.inventory.StoredItemStack(new ItemStack(Items.GOLD_INGOT)), 64);
+			var rest = terminal.pushStack(new com.tom.storagemod.inventory.StoredItemStack(new ItemStack(Items.STONE, 64)));
+			int gold = 0;
+			for (BlockPos p : BlockPos.betweenClosed(ORIGIN.offset(-2, 0, -2), ORIGIN.offset(2, 8, LENGTH + 2)))
+				if (server.overworld().getBlockEntity(p) instanceof net.minecraft.world.level.block.entity.ChestBlockEntity chest)
+					for (int i = 0; i < chest.getContainerSize(); i++)
+						if (chest.getItem(i).is(Items.GOLD_INGOT))
+							gold += chest.getItem(i).getCount();
+			Create.LOGGER.info("[harness] terminal after disassembly: listed {} kinds before, pulled {} gold, push returned {} stone, "
+					+ "{} kinds listed now, stillValid={}, placed chest holds {} gold",
+				before, pulled == null ? 0 : pulled.getQuantity(), rest == null ? 0 : rest.getQuantity(), terminal.getStacks().size(),
+				terminal.canInteractWith(server.getPlayerList().getPlayer(Minecraft.getInstance().player.getUUID()), true), gold);
 		}
 
 		private static void pullAndPush(MinecraftServer server) {

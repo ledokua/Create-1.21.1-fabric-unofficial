@@ -1,8 +1,5 @@
 package com.simibubi.create.compat.tomsstorage;
 
-import java.util.Map;
-import java.util.WeakHashMap;
-
 import com.simibubi.create.api.behaviour.interaction.MovingInteractionBehaviour;
 import com.simibubi.create.content.contraptions.AbstractContraptionEntity;
 import com.simibubi.create.content.contraptions.Contraption;
@@ -17,12 +14,10 @@ import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemp
 
 /**
  * [Fabric port] Right-click on a Tom's storage terminal (or an Extended Drawers access point) on a moving contraption:
- * opens Tom's terminal over everything stored on that contraption. One terminal per block, shared by the players
- * looking at it, like a real one.
+ * opens Tom's terminal over everything stored on that contraption. Each opening gets its own terminal, held only by
+ * that player's menu (settings are shared through the terminal block's data), so nothing outlives the contraption.
  */
 public class TerminalInteraction extends MovingInteractionBehaviour {
-	private static final Map<Contraption, Map<BlockPos, ContraptionTerminal>> TERMINALS = new WeakHashMap<>();
-
 	@Override
 	public boolean handlePlayerInteraction(Player player, InteractionHand activeHand, BlockPos localPos,
 										   AbstractContraptionEntity contraptionEntity) {
@@ -34,8 +29,7 @@ public class TerminalInteraction extends MovingInteractionBehaviour {
 		StructureBlockInfo info = contraption.getBlocks().get(localPos);
 		if (info == null)
 			return false;
-		ContraptionTerminal terminal = TERMINALS.computeIfAbsent(contraption, c -> new java.util.HashMap<>())
-			.computeIfAbsent(localPos, pos -> new ContraptionTerminal(contraptionEntity, pos, settingsOf(info)));
+		ContraptionTerminal terminal = new ContraptionTerminal(contraptionEntity, localPos, settingsOf(info));
 		if (!terminal.canInteractWith(player, false))
 			return false;
 		serverPlayer.openMenu(terminal);

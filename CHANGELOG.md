@@ -1,5 +1,23 @@
 # Changelog
 
+## 6.0.11-fabric.21
+
+**Drawer clicks on contraptions** (needs this version on clients too)
+- Drawers riding a contraption or train can be used like placed ones: right-click puts the held stack into the slot
+  you aim at (a quick second right-click puts in every matching stack from the inventory), left-click takes one item,
+  sneak-left-click a stack. Claims (Open Parties and Claims) apply as for other contraption clicks.
+
+**Fixes from a review of fabric.18-20**
+- Dupe: a Tom's terminal left open while its contraption disassembled could still take items from the contraption's
+  old storage copies (the placed chests and drawers keep theirs). It now stops working the moment the contraption
+  is gone; anything put in at that moment is handed back.
+- A player who starts seeing a contraption after its drawers changed saw the counts from assembly time.
+- Terminal: no longer kept in memory after the contraption is gone; rescans at most once per tick (a space-click used
+  to rescan the whole contraption up to 27 times) and skips rebuilding the list when nothing changed.
+- Drawer fronts on contraptions are drawn only within Extended Drawers' render distances again (measured from the
+  camera), instead of always.
+- Drawer sync data is read on the server thread only; slots holding another item are skipped without a transaction.
+
 ## 6.0.11-fabric.20
 
 **Tom's Simple Storage terminal on contraptions** (needs this version on clients too)

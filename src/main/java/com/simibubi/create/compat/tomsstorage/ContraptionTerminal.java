@@ -30,6 +30,10 @@ import net.minecraft.world.phys.Vec3;
  * <p>
  * Tom's menu only uses the terminal's item list, pull/push/drop, its reach check and its sort/search settings, which
  * this class overrides; the world-bound parts of the real terminal (network cache, ticking, beacon range) are unused.
+ * <p>
+ * Every storage access first checks the contraption is still assembled: on disassembly the mounted storages are copied
+ * into the placed blocks but keep their own copy, and Tom's menu packets can arrive before the menu's validity check
+ * closes it, so pulling from them then would duplicate items (and pushing would lose them).
  */
 public class ContraptionTerminal extends StorageTerminalBlockEntity {
 	private static final int REFRESH_TICKS = 10;
@@ -45,6 +49,7 @@ public class ContraptionTerminal extends StorageTerminalBlockEntity {
 	private int slotCount;
 	private int freeCount;
 	private long nextRefresh;
+	private long lastRefresh = Long.MIN_VALUE;
 	private boolean refreshNow = true;
 
 	public ContraptionTerminal(AbstractContraptionEntity entity, BlockPos localPos, @Nullable CompoundTag settings) {
@@ -54,6 +59,12 @@ public class ContraptionTerminal extends StorageTerminalBlockEntity {
 		this.settings = settings;
 		if (settings != null)
 			loadAdditional(settings, entity.level().registryAccess());
+	}
+
+	/** The contraption is still moving and its mounted storages are the real ones (not left over after disassembly). */
+	private boolean live() {
+		var contraption = entity.getContraption();
+		return entity.isAlive() && contraption != null && !contraption.disassembled && contraption.getStorage().isInitialized();
 	}
 
 	private IItemHandler inventory() {
@@ -73,34 +84,56 @@ public class ContraptionTerminal extends StorageTerminalBlockEntity {
 
 	@Override
 	public Map<StoredItemStack, TerminalItemStack> getStacks() {
+		if (!live()) {
+			if (!items.isEmpty()) {
+				items = new HashMap<>();
+				slotCount = freeCount = 0;
+				changeCount++;
+			}
+			return items;
+		}
 		long time = entity.level().getGameTime();
-		if (refreshNow || time >= nextRefresh) {
-			refresh();
+		// a forced refresh (after this terminal moved items) at most once per tick: a space-click pushes up to 27 stacks
+		if ((refreshNow && time != lastRefresh) || time >= nextRefresh) {
+			refresh(refreshNow);
 			refreshNow = false;
+			lastRefresh = time;
 			nextRefresh = time + REFRESH_TICKS;
 		}
 		return items;
 	}
 
-	private void refresh() {
+	private void refresh(boolean force) {
 		IItemHandler inv = inventory();
-		Map<StoredItemStack, TerminalItemStack> map = new HashMap<>();
-		long print = inv.getSlots();
+		int slots = inv.getSlots();
+		// pass 1: fingerprint only (no allocations for storages that hand out their own stacks); stop if nothing changed
+		long print = slots;
 		int free = 0;
-		for (int i = 0; i < inv.getSlots(); i++) {
+		for (int i = 0; i < slots; i++) {
 			ItemStack stack = inv.getStackInSlot(i);
 			if (stack.isEmpty()) {
 				free++;
 				continue;
 			}
+			print = print * 31 + i;
+			print = print * 1_000_003L + ItemStack.hashItemAndComponents(stack);
+			print = print * 31 + stack.getCount();
+		}
+		slotCount = Math.min(slots, Short.MAX_VALUE);
+		freeCount = Math.min(free, Short.MAX_VALUE);
+		if (print == fingerprint && !force)
+			return;
+		// pass 2: rebuild the list
+		Map<StoredItemStack, TerminalItemStack> map = new HashMap<>();
+		for (int i = 0; i < slots; i++) {
+			ItemStack stack = inv.getStackInSlot(i);
+			if (stack.isEmpty())
+				continue;
 			TerminalItemStack entry = new TerminalItemStack(new StoredItemStack(stack.copyWithCount(1), stack.getCount()));
 			map.merge(entry, entry, TerminalItemStack::merge);
-			print = print * 31 + ItemStack.hashItemAndComponents(stack) * 17L + stack.getCount();
 		}
 		map.replaceAll((k, v) -> new TerminalItemStack(v));
 		items = map;
-		slotCount = Math.min(inv.getSlots(), Short.MAX_VALUE);
-		freeCount = Math.min(free, Short.MAX_VALUE);
 		if (print != fingerprint) {
 			fingerprint = print;
 			changeCount++;
@@ -109,7 +142,7 @@ public class ContraptionTerminal extends StorageTerminalBlockEntity {
 
 	@Override
 	public StoredItemStack pullStack(StoredItemStack stack, long max) {
-		if (stack == null || max <= 0)
+		if (stack == null || max <= 0 || !live())
 			return null;
 		refreshNow = true;
 		IItemHandler inv = inventory();
@@ -135,6 +168,8 @@ public class ContraptionTerminal extends StorageTerminalBlockEntity {
 	public StoredItemStack pushStack(StoredItemStack stack) {
 		if (stack == null)
 			return null;
+		if (!live())
+			return new StoredItemStack(stack.getActualStack()); // nothing taken: the caller keeps or drops it
 		refreshNow = true;
 		ItemStack rest = ItemHandlerHelper.insertItemStacked(inventory(), stack.getActualStack(), false);
 		return rest.isEmpty() ? null : new StoredItemStack(rest);
@@ -152,7 +187,7 @@ public class ContraptionTerminal extends StorageTerminalBlockEntity {
 
 	@Override
 	public boolean canInteractWith(Player player, boolean menuCheck) {
-		return entity.isAlive() && player.level() == entity.level() && player.distanceToSqr(globalCenter()) < REACH * REACH;
+		return live() && player.level() == entity.level() && player.distanceToSqr(globalCenter()) < REACH * REACH;
 	}
 
 	@Override

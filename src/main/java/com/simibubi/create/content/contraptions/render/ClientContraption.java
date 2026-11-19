@@ -108,6 +108,10 @@ public class ClientContraption {
 
 			if (blockEntity != null) {
 				renderLevel.setBlockEntity(blockEntity);
+				// [Fabric port] storage synced after assembly (e.g. drawer counts) for clients that start tracking later
+				if (contraption.getStorage().isInitialized()
+					&& contraption.getStorage().getAllItemStorages().get(info.pos()) instanceof com.simibubi.create.api.contraption.storage.SyncedMountedStorage synced)
+					synced.initClientBlockEntity(blockEntity, renderLevel.registryAccess());
 
 				// Don't render block entities that have an actor renderer registered in the MovementBehaviour.
 				MovementBehaviour movementBehaviour = MovementBehaviour.REGISTRY.get(info.state());

@@ -124,7 +124,7 @@ public class MountedStorageManager {
 		return this.isExposed(storage) && !AllMountedItemStorageTypeTags.FUEL_BLACKLIST.matches(storage);
 	}
 
-	private boolean isInitialized() {
+	public boolean isInitialized() { // [Fabric port] public: ClientContraption checks it before reading synced storage
 		return this.itemsBuilder == null;
 	}
 

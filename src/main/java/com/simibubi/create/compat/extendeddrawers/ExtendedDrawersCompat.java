@@ -132,4 +132,14 @@ public final class ExtendedDrawersCompat {
 						 net.minecraft.world.phys.Vec3 localHit, net.minecraft.core.Direction face, boolean use) {
 		return loaded && DrawerContraptionClicks.click(player, entity, info, drawer, localHit, face, use);
 	}
+
+	/** Whether this drawer slot already holds a different item (so an insert of {@code stack} must fail), without allocating. */
+	static boolean holdsOtherItem(IItemHandlerModifiable handler, int slot, ItemStack stack) {
+		if (!(handler instanceof StorageItemHandler bridge)
+			|| !(bridge.storage() instanceof net.fabricmc.fabric.api.transfer.v1.storage.SlottedStorage<ItemVariant> slotted)
+			|| slot < 0 || slot >= slotted.getSlotCount())
+			return false;
+		var view = slotted.getSlot(slot);
+		return !view.isResourceBlank() && !view.getResource().matches(stack);
+	}
 }

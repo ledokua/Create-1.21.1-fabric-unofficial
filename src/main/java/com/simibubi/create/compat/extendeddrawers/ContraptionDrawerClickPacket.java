@@ -55,12 +55,16 @@ public record ContraptionDrawerClickPacket(int target, BlockPos localPos, Vec3 l
 			d -= 3;
 		if (sender.distanceToSqr(entity) > d * d)
 			return;
-		if (OpacCreateSupport.enabled() && !com.simibubi.create.compat.opac.OpacContraptionChecks.interactionAllowed(target, localPos, sender))
+		if (!contraptionEntity.getContraption().getStorage().isInitialized())
 			return;
+		// a block of this contraption holding a mounted drawer, before the claim check (OPAC expects a real block there)
 		StructureBlockInfo info = contraptionEntity.getContraption().getBlocks().get(localPos);
 		MountedItemStorage storage = contraptionEntity.getContraption().getStorage().getAllItemStorages().get(localPos);
-		if (info != null && storage instanceof DrawerMountedStorage drawer
-			&& drawer.handleClick(sender, contraptionEntity, info, localHit, face, use))
+		if (info == null || !(storage instanceof DrawerMountedStorage drawer))
+			return;
+		if (OpacCreateSupport.enabled() && !com.simibubi.create.compat.opac.OpacContraptionChecks.interactionAllowed(target, localPos, sender))
+			return;
+		if (drawer.handleClick(sender, contraptionEntity, info, localHit, face, use))
 			sender.swing(InteractionHand.MAIN_HAND, true);
 	}
 }

@@ -42,7 +42,8 @@ public class DrawerMountedStorage extends MountedItemStorage implements SyncedMo
 	).apply(i, DrawerMountedStorage::new));
 
 	private final BlockState state;
-	private CompoundTag data;
+	// replaced, never mutated: sync packets are encoded off the server thread (Netty) and read it there
+	private volatile CompoundTag data;
 
 	// server side, created on first use
 	@Nullable
@@ -66,11 +67,20 @@ public class DrawerMountedStorage extends MountedItemStorage implements SyncedMo
 		return new DrawerMountedStorage(state, be.saveCustomOnly(level.registryAccess()));
 	}
 
-	/** The drawer's saved data, current with any changes made while mounted. */
+	/**
+	 * The drawer's saved data. On the server thread (contraption saves, unmount, spawn packets) it is re-taken from the
+	 * live drawer; elsewhere (sync packets encoded on Netty threads) it is the snapshot taken in {@link #markClean()},
+	 * so the live drawer is never read while the server thread changes it.
+	 */
 	public CompoundTag data() {
-		if (drawer != null && registries != null)
+		if (drawer != null && registries != null && onServerThread())
 			data = drawer.saveCustomOnly(registries);
 		return data;
+	}
+
+	private static boolean onServerThread() {
+		MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
+		return server != null && server.isSameThread();
 	}
 
 	private IItemHandlerModifiable handler() {
@@ -123,16 +133,28 @@ public class DrawerMountedStorage extends MountedItemStorage implements SyncedMo
 		return dirty;
 	}
 
+	/** Called on the server thread right before the sync packet is built: snapshot the data that packet will carry. */
 	@Override
 	public void markClean() {
 		dirty = false;
+		data();
 	}
 
 	@Override
 	public void afterSync(Contraption contraption, BlockPos localPos) {
 		BlockEntity be = contraption.getBlockEntityClientSide(localPos);
-		if (be != null && ExtendedDrawersCompat.isStorageDrawer(be))
-			be.loadCustomOnly(data, contraption.entity.level().registryAccess());
+		if (be != null)
+			initClientBlockEntity(be, contraption.entity.level().registryAccess());
+	}
+
+	/**
+	 * The client builds the contraption's render block entities from the block data captured at assembly; a player
+	 * who starts tracking the contraption later would see those old counts until the next change. Load the synced data.
+	 */
+	@Override
+	public void initClientBlockEntity(BlockEntity be, HolderLookup.Provider registries) {
+		if (ExtendedDrawersCompat.isStorageDrawer(be))
+			be.loadCustomOnly(data, registries);
 	}
 
 	// IItemHandlerModifiable, delegating to the drawer's own storage
@@ -173,6 +195,8 @@ public class DrawerMountedStorage extends MountedItemStorage implements SyncedMo
 				dirty = true;
 			return taken >= stack.getCount() ? ItemStack.EMPTY : stack.copyWithCount(stack.getCount() - (int) taken);
 		}
+		if (!stack.isEmpty() && ExtendedDrawersCompat.holdsOtherItem(handler(), slot, stack))
+			return stack; // cheap reject before the bridge opens a transaction: Create's first-fit scans try every slot
 		ItemStack remainder = handler().insertItem(slot, stack, simulate);
 		if (!simulate && remainder.getCount() != stack.getCount())
 			dirty = true;
