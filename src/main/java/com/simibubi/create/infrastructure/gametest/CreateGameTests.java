@@ -10,6 +10,8 @@ import com.simibubi.create.infrastructure.gametest.tests.TestProcessing;
 import com.simibubi.create.infrastructure.gametest.tests.TestRegressions;
 import com.simibubi.create.infrastructure.gametest.tests.TestFabricBridge;
 import com.simibubi.create.infrastructure.gametest.tests.TestFabricPortFixes;
+import com.simibubi.create.infrastructure.gametest.tests.TestExtendedDrawers;
+import com.simibubi.create.infrastructure.gametest.tests.TestExtendedDrawersContraption;
 
 import net.minecraft.gametest.framework.GameTestGenerator;
 import net.minecraft.gametest.framework.TestFunction;
@@ -28,7 +30,9 @@ public class CreateGameTests {
 			TestProcessing.class,
 			TestRegressions.class,
 			TestFabricBridge.class,
-			TestFabricPortFixes.class
+			TestFabricPortFixes.class,
+			TestExtendedDrawers.class,
+			TestExtendedDrawersContraption.class
 	};
 
 	@SubscribeEvent

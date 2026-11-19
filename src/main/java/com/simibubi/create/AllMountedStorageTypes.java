@@ -30,6 +30,8 @@ public class AllMountedStorageTypes {
 	public static final RegistryEntry<MountedItemStorageType<?>, ItemVaultMountedStorageType> VAULT = simpleItem("vault", ItemVaultMountedStorageType::new);
 	public static final RegistryEntry<MountedItemStorageType<?>, ToolboxMountedStorageType> TOOLBOX = simpleItem("toolbox", ToolboxMountedStorageType::new);
 	public static final RegistryEntry<MountedItemStorageType<?>, DepotMountedStorageType> DEPOT = simpleItem("depot", DepotMountedStorageType::new);
+	// [Fabric port] Extended Drawers; associated with its drawer blocks by compat/extendeddrawers when that mod is loaded
+	public static final RegistryEntry<MountedItemStorageType<?>, com.simibubi.create.compat.extendeddrawers.DrawerMountedStorageType> EXTENDED_DRAWER = simpleItem("extended_drawer", com.simibubi.create.compat.extendeddrawers.DrawerMountedStorageType::new);
 	public static final RegistryEntry<MountedFluidStorageType<?>, FluidTankMountedStorageType> FLUID_TANK = simpleFluid("fluid_tank", FluidTankMountedStorageType::new);
 	public static final RegistryEntry<MountedFluidStorageType<?>, CreativeFluidTankMountedStorageType> CREATIVE_FLUID_TANK = simpleFluid("creative_fluid_tank", CreativeFluidTankMountedStorageType::new);
 

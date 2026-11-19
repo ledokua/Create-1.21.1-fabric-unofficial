@@ -60,6 +60,29 @@ repositories {
 // Not remapped: the only API members Create touches (UIState#ui/#active/#blockSize) are plain types.
 configurations {
     mapModJars
+    drawersJars
+}
+// Extended Drawers ships graphlib (which nests codextra), ConfigToolkit and YACL as jar-in-jars, which Loom does not
+// load in dev: unpack them, nested ones included
+tasks.register("extractDrawersLibs") {
+    def out = layout.buildDirectory.dir("nestedDrawersLibs")
+    inputs.files(configurations.drawersJars)
+    outputs.dir(out)
+    doLast {
+        def dir = out.get().asFile
+        project.delete(dir)
+        dir.mkdirs()
+        def queue = new ArrayDeque(configurations.drawersJars.files)
+        while (!queue.isEmpty()) {
+            def zip = new java.util.zip.ZipFile(queue.poll())
+            zip.entries().toList().findAll { it.name.startsWith("META-INF/jars/") && it.name.endsWith(".jar") }.each { entry ->
+                def file = new File(dir, entry.name.substring(entry.name.lastIndexOf('/') + 1))
+                file.withOutputStream { it << zip.getInputStream(entry) }
+                queue.add(file)
+            }
+            zip.close()
+        }
+    }
 }
 tasks.register("extractJourneyMapApi", Copy) {
     from({ configurations.mapModJars.collect { zipTree(it) } }) {
@@ -111,6 +134,7 @@ dependencies {
     if (project.hasProperty("withEmi")) // ./gradlew runClient -PwithEmi
         modLocalRuntime "dev.emi:emi-fabric:${project.emi_version}"
     modCompileOnly("maven.modrinth:trinkets:${project.trinkets_version}") { transitive = false } // goggles/backtank in trinket slots (compat/trinkets)
+    modCompileOnly("maven.modrinth:extended-drawers:${project.extended_drawers_version}") { transitive = false } // drawers as contraption storage (compat/extendeddrawers)
     modCompileOnly "dev.onyxstudios.cardinal-components-api:cardinal-components-base:${project.cca_version}"
     modCompileOnly "dev.onyxstudios.cardinal-components-api:cardinal-components-entity:${project.cca_version}"
     // Map mods for the train map overlay (compat/trainmap). Compile-only; each integration is gated behind
@@ -140,6 +164,12 @@ dependencies {
         modLocalRuntime "dev.ftb.mods:ftb-library-fabric:${project.ftb_library_version}"
         modLocalRuntime "dev.ftb.mods:ftb-teams-fabric:${project.ftb_teams_version}"
         modLocalRuntime "maven.modrinth:architectury-api:${project.architectury_version}"
+    }
+    drawersJars("maven.modrinth:extended-drawers:${project.extended_drawers_version}") { transitive = false }
+    if (project.hasProperty("withDrawers")) { // ./gradlew runGameTest -PwithDrawers — exercises compat/extendeddrawers
+        modLocalRuntime("maven.modrinth:extended-drawers:${project.extended_drawers_version}") { transitive = false }
+        modLocalRuntime fileTree(dir: layout.buildDirectory.dir("nestedDrawersLibs"), include: "*.jar")
+            .builtBy(tasks.named("extractDrawersLibs"))
     }
     if (project.hasProperty("withTrinkets")) { // ./gradlew runClient -PwithTrinkets — exercises compat/trinkets
         modLocalRuntime "maven.modrinth:trinkets:${project.trinkets_version}"

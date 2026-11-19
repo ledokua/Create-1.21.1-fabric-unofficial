@@ -1,5 +1,15 @@
 # Changelog
 
+## 6.0.11-fabric.18
+
+**Extended Drawers on contraptions** (needs this version on clients too: it adds a synced registry entry)
+- Drawers and compacting drawers on a contraption or train are now part of its storage: drills, harvesters and
+  saws fill them, deployers and portable storage interfaces use them, with the drawer's own rules (capacity,
+  upgrades, limiters, locks, voiding). Contents go back into the drawer when the contraption stops, and the counts on
+  the drawer front update while it moves.
+- On a moving compacting drawer only its base item is available (the compression recipes need a world); everything is
+  intact once it's placed back. Shadow drawers move as before (they hold nothing themselves).
+
 ## 6.0.11-fabric.17
 
 **Performance** (live spark profile `dxtvV9yPnc`, 2026-11-18)
