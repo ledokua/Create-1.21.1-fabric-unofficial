@@ -35,6 +35,8 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -105,6 +107,11 @@ public final class DevScreenshotHarness {
 		if ("gantry".equals(mode)) {
 			Create.LOGGER.info("[harness] moving gantry render harness armed");
 			ClientTickEvents.END_CLIENT_TICK.register(GantryRenderHarness::tick);
+			return;
+		}
+		if ("drawercontraption".equals(mode)) {
+			Create.LOGGER.info("[harness] Extended Drawers on a contraption harness armed");
+			ClientTickEvents.END_CLIENT_TICK.register(DrawersHarness::tick);
 			return;
 		}
 		if ("usekey".equals(mode)) {
@@ -968,6 +975,106 @@ public final class DevScreenshotHarness {
 			} catch (ReflectiveOperationException ex) {
 				return "no EntityCulling";
 			}
+		}
+	}
+
+	/**
+	 * {@code CREATE_HARNESS=drawercontraption} (needs {@code -PwithDrawers}): a gantry carriage carrying a quad drawer, a single
+	 * drawer and a compacting drawer with items. Screenshots before and while it moves; halfway, 100 cobblestone are put
+	 * into the moving contraption's storage, so the quad drawer's count on the front must go up (client sync).
+	 */
+	private static final class DrawersHarness {
+		private static final BlockPos ORIGIN = BASE.offset(-40, 0, 50);
+		private static final int LENGTH = 16;
+
+		static void tick(Minecraft mc) {
+			if (done || mc.level == null || mc.player == null || mc.getSingleplayerServer() == null)
+				return;
+			mc.options.pauseOnLostFocus = false;
+			tick++;
+			MinecraftServer server = mc.getSingleplayerServer();
+			if (tick == 30)
+				server.execute(() -> build(server));
+			if (tick == 70)
+				screenshot(mc, "drawers-placed");
+			if (tick == 80)
+				server.execute(() -> server.overworld().setBlockAndUpdate(ORIGIN.north(), AllBlocks.CREATIVE_MOTOR.getDefaultState()
+					.setValue(BlockStateProperties.FACING, Direction.SOUTH)));
+			if (tick == 110 || tick == 150)
+				screenshot(mc, "drawers-moving-" + tick);
+			if (tick == 160)
+				server.execute(() -> {
+					for (net.minecraft.world.entity.Entity e : server.overworld().getAllEntities())
+						if (e instanceof com.simibubi.create.content.contraptions.AbstractContraptionEntity ce && ce.getContraption() != null) {
+							ItemStack rest = com.simibubi.create.foundation.transfer.item.ItemHandlerHelper.insertItemStacked(
+								ce.getContraption().getStorage().getAllItems(), new ItemStack(Items.COBBLESTONE, 100), false);
+							Create.LOGGER.info("[harness] drawers: inserted into moving contraption, rest {}", rest);
+						}
+				});
+			if (tick == 190)
+				screenshot(mc, "drawers-moving-after-insert");
+			if (tick == 200) {
+				Create.LOGGER.info("[harness] done");
+				done = true;
+				mc.stop();
+			}
+		}
+
+		private static void build(MinecraftServer server) {
+			ServerLevel level = server.overworld();
+			ServerPlayer player = server.getPlayerList().getPlayer(Minecraft.getInstance().player.getUUID());
+			player.setGameMode(GameType.CREATIVE);
+			player.getAbilities().flying = true;
+			player.onUpdateAbilities();
+			level.setDayTime(6000);
+			for (net.minecraft.world.entity.Entity e : level.getEntitiesOfClass(com.simibubi.create.content.contraptions.AbstractContraptionEntity.class,
+				new net.minecraft.world.phys.AABB(ORIGIN).inflate(30)))
+				e.discard(); // leftovers from an earlier run
+			for (int x = -6; x <= 6; x++)
+				for (int z = -3; z <= LENGTH + 3; z++) {
+					level.setBlockAndUpdate(ORIGIN.offset(x, -1, z), Blocks.SMOOTH_STONE.defaultBlockState());
+					for (int y = 0; y <= 6; y++)
+						level.setBlockAndUpdate(ORIGIN.offset(x, y, z), Blocks.AIR.defaultBlockState());
+				}
+			BlockState shaft = AllBlocks.GANTRY_SHAFT.getDefaultState().setValue(BlockStateProperties.FACING, Direction.SOUTH);
+			for (int z = 0; z < LENGTH; z++)
+				level.setBlockAndUpdate(ORIGIN.offset(0, 0, z), shaft);
+			for (int z = 0; z < LENGTH; z++) {
+				BlockPos pos = ORIGIN.offset(0, 0, z);
+				level.setBlockAndUpdate(pos, net.minecraft.world.level.block.Block.updateFromNeighbourShapes(level.getBlockState(pos), level, pos));
+			}
+			level.setBlockAndUpdate(ORIGIN.offset(0, 1, LENGTH - 2), AllBlocks.GANTRY_CARRIAGE.getDefaultState()
+				.setValue(BlockStateProperties.FACING, Direction.UP)
+				.setValue(com.simibubi.create.content.kinetics.base.DirectionalAxisKineticBlock.AXIS_ALONG_FIRST_COORDINATE, true));
+			drawer(level, ORIGIN.offset(0, 2, LENGTH - 2), "quad_drawer",
+				new ItemStack(Items.COBBLESTONE, 120), new ItemStack(Items.DIAMOND, 7), new ItemStack(Items.REDSTONE, 64), new ItemStack(Items.OAK_LOG, 33));
+			drawer(level, ORIGIN.offset(0, 3, LENGTH - 2), "single_drawer", new ItemStack(Items.IRON_INGOT, 250));
+			drawer(level, ORIGIN.offset(0, 4, LENGTH - 2), "compacting_drawer", new ItemStack(Items.IRON_INGOT, 50));
+			player.teleportTo(level, ORIGIN.getX() + 3.2, ORIGIN.getY() + 3.2, ORIGIN.getZ() + LENGTH - 4.8, 40, 8);
+		}
+
+		private static void drawer(ServerLevel level, BlockPos pos, String id, ItemStack... items) {
+			net.minecraft.world.level.block.Block block = BuiltInRegistries.BLOCK.get(com.simibubi.create.compat.Mods.EXTENDED_DRAWERS.rl(id));
+			BlockState state = block.defaultBlockState();
+			for (net.minecraft.world.level.block.state.properties.Property<?> property : state.getProperties())
+				if (property.getName().equals("facing") && property.getValueClass() == Direction.class)
+					state = setDirection(state, property, Direction.EAST);
+			level.setBlockAndUpdate(pos, state);
+			var storage = net.fabricmc.fabric.api.transfer.v1.item.ItemStorage.SIDED.find(level, pos, null);
+			if (storage == null) {
+				Create.LOGGER.error("[harness] drawers: no storage at {} ({})", pos, state);
+				return;
+			}
+			try (var tx = net.fabricmc.fabric.api.transfer.v1.transaction.Transaction.openOuter()) {
+				for (ItemStack stack : items)
+					storage.insert(net.fabricmc.fabric.api.transfer.v1.item.ItemVariant.of(stack), stack.getCount(), tx);
+				tx.commit();
+			}
+		}
+
+		@SuppressWarnings({"unchecked", "rawtypes"})
+		private static BlockState setDirection(BlockState state, net.minecraft.world.level.block.state.properties.Property property, Direction direction) {
+			return property.getPossibleValues().contains(direction) ? state.setValue(property, (Comparable) direction) : state;
 		}
 	}
 

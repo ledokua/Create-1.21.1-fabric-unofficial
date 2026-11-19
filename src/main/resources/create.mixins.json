@@ -130,6 +130,8 @@
     "hooks.ServerPlayerGameModeHooksMixin"
   ],
   "client": [
+    "compat.extendeddrawers.CompactingDrawerRendererMixin",
+    "compat.extendeddrawers.DrawerRendererMixin",
     "accessor.AgeableListModelAccessor",
     "accessor.BlockModelAccessor",
     "accessor.EntityRenderDispatcherAccessor",

@@ -1,5 +1,11 @@
 # Changelog
 
+## 6.0.11-fabric.19
+
+- Drawers on a moving contraption show their items, counts and icons again (client). Extended Drawers only draws
+  them near the player, measured from the block's position, which on a contraption is local to the contraption.
+  Needs this version on clients.
+
 ## 6.0.11-fabric.18
 
 **Extended Drawers on contraptions** (needs this version on clients too: it adds a synced registry entry)
