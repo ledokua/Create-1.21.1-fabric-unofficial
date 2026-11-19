@@ -61,29 +61,34 @@ repositories {
 configurations {
     mapModJars
     drawersJars
+    tomsJars
 }
-// Extended Drawers ships graphlib (which nests codextra), ConfigToolkit and YACL as jar-in-jars, which Loom does not
-// load in dev: unpack them, nested ones included
-tasks.register("extractDrawersLibs") {
-    def out = layout.buildDirectory.dir("nestedDrawersLibs")
-    inputs.files(configurations.drawersJars)
-    outputs.dir(out)
-    doLast {
-        def dir = out.get().asFile
-        project.delete(dir)
-        dir.mkdirs()
-        def queue = new ArrayDeque(configurations.drawersJars.files)
-        while (!queue.isEmpty()) {
-            def zip = new java.util.zip.ZipFile(queue.poll())
-            zip.entries().toList().findAll { it.name.startsWith("META-INF/jars/") && it.name.endsWith(".jar") }.each { entry ->
-                def file = new File(dir, entry.name.substring(entry.name.lastIndexOf('/') + 1))
-                file.withOutputStream { it << zip.getInputStream(entry) }
-                queue.add(file)
+// Extended Drawers (graphlib + codextra, ConfigToolkit, YACL) and Tom's Simple Storage (Cardinal Components, Cloth
+// Config) ship their libraries as jar-in-jars, which Loom does not load in dev: unpack them, nested ones included
+def registerNestedLibsTask(String name, String configuration, String dirName) {
+    tasks.register(name) {
+        def out = layout.buildDirectory.dir(dirName)
+        inputs.files(configurations.named(configuration))
+        outputs.dir(out)
+        doLast {
+            def dir = out.get().asFile
+            project.delete(dir)
+            dir.mkdirs()
+            def queue = new ArrayDeque(configurations.named(configuration).get().files)
+            while (!queue.isEmpty()) {
+                def zip = new java.util.zip.ZipFile(queue.poll())
+                zip.entries().toList().findAll { it.name.startsWith("META-INF/jars/") && it.name.endsWith(".jar") }.each { entry ->
+                    def file = new File(dir, entry.name.substring(entry.name.lastIndexOf('/') + 1))
+                    file.withOutputStream { it << zip.getInputStream(entry) }
+                    queue.add(file)
+                }
+                zip.close()
             }
-            zip.close()
         }
     }
 }
+registerNestedLibsTask("extractDrawersLibs", "drawersJars", "nestedDrawersLibs")
+registerNestedLibsTask("extractTomsLibs", "tomsJars", "nestedTomsLibs")
 tasks.register("extractJourneyMapApi", Copy) {
     from({ configurations.mapModJars.collect { zipTree(it) } }) {
         include "META-INF/jars/journeymap-api-*.jar"
@@ -135,6 +140,7 @@ dependencies {
         modLocalRuntime "dev.emi:emi-fabric:${project.emi_version}"
     modCompileOnly("maven.modrinth:trinkets:${project.trinkets_version}") { transitive = false } // goggles/backtank in trinket slots (compat/trinkets)
     modCompileOnly("maven.modrinth:extended-drawers:${project.extended_drawers_version}") { transitive = false } // drawers as contraption storage (compat/extendeddrawers)
+    modCompileOnly("maven.modrinth:toms-storage:${project.toms_storage_version}") { transitive = false } // storage terminal on contraptions (compat/tomsstorage)
     modCompileOnly "dev.onyxstudios.cardinal-components-api:cardinal-components-base:${project.cca_version}"
     modCompileOnly "dev.onyxstudios.cardinal-components-api:cardinal-components-entity:${project.cca_version}"
     // Map mods for the train map overlay (compat/trainmap). Compile-only; each integration is gated behind
@@ -170,6 +176,16 @@ dependencies {
         modLocalRuntime("maven.modrinth:extended-drawers:${project.extended_drawers_version}") { transitive = false }
         modLocalRuntime fileTree(dir: layout.buildDirectory.dir("nestedDrawersLibs"), include: "*.jar")
             .builtBy(tasks.named("extractDrawersLibs"))
+    }
+    tomsJars("maven.modrinth:toms-storage:${project.toms_storage_version}") { transitive = false }
+    if (project.hasProperty("withToms")) { // ./gradlew runClient -PwithToms[=<path to a Tom's jar, e.g. the LeDok fork>] — exercises compat/tomsstorage
+        def tomsJar = project.property("withToms")
+        if (tomsJar instanceof String && !tomsJar.isEmpty() && file(tomsJar).exists())
+            modLocalRuntime files(tomsJar)
+        else
+            modLocalRuntime("maven.modrinth:toms-storage:${project.toms_storage_version}") { transitive = false }
+        modLocalRuntime fileTree(dir: layout.buildDirectory.dir("nestedTomsLibs"), include: "*.jar")
+            .builtBy(tasks.named("extractTomsLibs"))
     }
     if (project.hasProperty("withTrinkets")) { // ./gradlew runClient -PwithTrinkets — exercises compat/trinkets
         modLocalRuntime "maven.modrinth:trinkets:${project.trinkets_version}"

@@ -114,6 +114,11 @@ public final class DevScreenshotHarness {
 			ClientTickEvents.END_CLIENT_TICK.register(DrawersHarness::tick);
 			return;
 		}
+		if ("terminalcontraption".equals(mode)) {
+			Create.LOGGER.info("[harness] Tom's terminal on a contraption harness armed");
+			ClientTickEvents.END_CLIENT_TICK.register(TerminalHarness::tick);
+			return;
+		}
 		if ("usekey".equals(mode)) {
 			Create.LOGGER.info("[harness] use key repeat harness armed");
 			ClientTickEvents.END_CLIENT_TICK.register(UseKeyHarness::tick);
@@ -1053,7 +1058,7 @@ public final class DevScreenshotHarness {
 			player.teleportTo(level, ORIGIN.getX() + 3.2, ORIGIN.getY() + 3.2, ORIGIN.getZ() + LENGTH - 4.8, 40, 8);
 		}
 
-		private static void drawer(ServerLevel level, BlockPos pos, String id, ItemStack... items) {
+		static void drawer(ServerLevel level, BlockPos pos, String id, ItemStack... items) {
 			net.minecraft.world.level.block.Block block = BuiltInRegistries.BLOCK.get(com.simibubi.create.compat.Mods.EXTENDED_DRAWERS.rl(id));
 			BlockState state = block.defaultBlockState();
 			for (net.minecraft.world.level.block.state.properties.Property<?> property : state.getProperties())
@@ -1075,6 +1080,138 @@ public final class DevScreenshotHarness {
 		@SuppressWarnings({"unchecked", "rawtypes"})
 		private static BlockState setDirection(BlockState state, net.minecraft.world.level.block.state.properties.Property property, Direction direction) {
 			return property.getPossibleValues().contains(direction) ? state.setValue(property, (Comparable) direction) : state;
+		}
+	}
+
+	/**
+	 * {@code CREATE_HARNESS=terminalcontraption} (needs {@code -PwithDrawers -PwithToms}): a gantry carriage carrying a
+	 * glued quad drawer, chest, Tom's storage terminal and Extended Drawers access point. While it moves, the terminal and
+	 * then the access point are clicked (server side, as Create's interaction packet does), the terminal GUI is
+	 * screenshotted, and one diamond is pulled and a stack of stone pushed through the terminal; logs the drawer's count.
+	 */
+	private static final class TerminalHarness {
+		private static final BlockPos ORIGIN = BASE.offset(-40, 0, 80);
+		private static final int LENGTH = 16;
+
+		static void tick(Minecraft mc) {
+			if (done || mc.level == null || mc.player == null || mc.getSingleplayerServer() == null)
+				return;
+			mc.options.pauseOnLostFocus = false;
+			tick++;
+			MinecraftServer server = mc.getSingleplayerServer();
+			if (tick == 30)
+				server.execute(() -> build(server));
+			if (tick == 80)
+				server.execute(() -> server.overworld().setBlockAndUpdate(ORIGIN.north(), AllBlocks.CREATIVE_MOTOR.getDefaultState()
+					.setValue(BlockStateProperties.FACING, Direction.SOUTH)));
+			if (tick == 110)
+				server.execute(() -> click(server, "storage_terminal"));
+			if (tick == 140)
+				screenshot(mc, "terminal-gui");
+			if (tick == 145)
+				server.execute(() -> pullAndPush(server));
+			if (tick == 175)
+				screenshot(mc, "terminal-gui-after");
+			if (tick == 180) {
+				mc.player.closeContainer();
+				server.execute(() -> click(server, "access_point"));
+			}
+			if (tick == 210)
+				screenshot(mc, "terminal-access-point-gui");
+			if (tick == 215) {
+				mc.player.closeContainer();
+				Create.LOGGER.info("[harness] done");
+				done = true;
+				mc.stop();
+			}
+		}
+
+		private static com.simibubi.create.content.contraptions.AbstractContraptionEntity contraption(MinecraftServer server) {
+			for (net.minecraft.world.entity.Entity e : server.overworld().getAllEntities())
+				if (e instanceof com.simibubi.create.content.contraptions.AbstractContraptionEntity ce && ce.getContraption() != null
+					&& ce.distanceToSqr(ORIGIN.getX(), ORIGIN.getY(), ORIGIN.getZ() + LENGTH / 2.0) < 30 * 30)
+					return ce;
+			return null;
+		}
+
+		private static void click(MinecraftServer server, String path) {
+			var ce = contraption(server);
+			ServerPlayer player = server.getPlayerList().getPlayer(Minecraft.getInstance().player.getUUID());
+			if (ce == null) {
+				Create.LOGGER.error("[harness] terminal: no moving contraption");
+				return;
+			}
+			for (var entry : ce.getContraption().getBlocks().entrySet())
+				if (BuiltInRegistries.BLOCK.getKey(entry.getValue().state().getBlock()).getPath().equals(path)) {
+					boolean handled = ce.handlePlayerInteraction(player, entry.getKey(), Direction.EAST, net.minecraft.world.InteractionHand.MAIN_HAND);
+					Create.LOGGER.info("[harness] terminal: clicked {} at {} on the moving contraption: handled={} menu={}", path, entry.getKey(),
+						handled, player.containerMenu.getClass().getSimpleName());
+					return;
+				}
+			Create.LOGGER.error("[harness] terminal: no {} on the contraption", path);
+		}
+
+		private static void pullAndPush(MinecraftServer server) {
+			ServerPlayer player = server.getPlayerList().getPlayer(Minecraft.getInstance().player.getUUID());
+			com.tom.storagemod.block.entity.StorageTerminalBlockEntity te = null;
+			try {
+				var field = com.tom.storagemod.menu.StorageTerminalMenu.class.getDeclaredField("te");
+				field.setAccessible(true);
+				if (player.containerMenu instanceof com.tom.storagemod.menu.StorageTerminalMenu menu)
+					te = (com.tom.storagemod.block.entity.StorageTerminalBlockEntity) field.get(menu);
+			} catch (ReflectiveOperationException e) {
+				Create.LOGGER.error("[harness] terminal: can't read the menu's terminal", e);
+			}
+			if (te == null) {
+				Create.LOGGER.error("[harness] terminal: no terminal menu open ({})", player.containerMenu);
+				return;
+			}
+			var pulled = te.pullStack(new com.tom.storagemod.inventory.StoredItemStack(new ItemStack(Items.DIAMOND)), 1);
+			var rest = te.pushStack(new com.tom.storagemod.inventory.StoredItemStack(new ItemStack(Items.STONE, 64)));
+			Create.LOGGER.info("[harness] terminal: pulled {} diamond(s), pushed 64 stone with {} left over; terminal now lists {} kinds",
+				pulled == null ? 0 : pulled.getQuantity(), rest == null ? 0 : rest.getQuantity(), te.getStacks().size());
+		}
+
+		private static void build(MinecraftServer server) {
+			ServerLevel level = server.overworld();
+			ServerPlayer player = server.getPlayerList().getPlayer(Minecraft.getInstance().player.getUUID());
+			player.setGameMode(GameType.CREATIVE);
+			player.getAbilities().flying = true;
+			player.onUpdateAbilities();
+			level.setDayTime(6000);
+			for (net.minecraft.world.entity.Entity e : level.getEntitiesOfClass(net.minecraft.world.entity.Entity.class,
+				new net.minecraft.world.phys.AABB(ORIGIN).inflate(30), e -> !(e instanceof net.minecraft.world.entity.player.Player)))
+				e.discard(); // leftovers from an earlier run
+			for (int x = -6; x <= 6; x++)
+				for (int z = -3; z <= LENGTH + 3; z++) {
+					level.setBlockAndUpdate(ORIGIN.offset(x, -1, z), Blocks.SMOOTH_STONE.defaultBlockState());
+					for (int y = 0; y <= 7; y++)
+						level.setBlockAndUpdate(ORIGIN.offset(x, y, z), Blocks.AIR.defaultBlockState());
+				}
+			BlockState shaft = AllBlocks.GANTRY_SHAFT.getDefaultState().setValue(BlockStateProperties.FACING, Direction.SOUTH);
+			for (int z = 0; z < LENGTH; z++)
+				level.setBlockAndUpdate(ORIGIN.offset(0, 0, z), shaft);
+			for (int z = 0; z < LENGTH; z++) {
+				BlockPos pos = ORIGIN.offset(0, 0, z);
+				level.setBlockAndUpdate(pos, net.minecraft.world.level.block.Block.updateFromNeighbourShapes(level.getBlockState(pos), level, pos));
+			}
+			BlockPos carriage = ORIGIN.offset(0, 1, LENGTH - 2);
+			level.setBlockAndUpdate(carriage, AllBlocks.GANTRY_CARRIAGE.getDefaultState()
+				.setValue(BlockStateProperties.FACING, Direction.UP)
+				.setValue(com.simibubi.create.content.kinetics.base.DirectionalAxisKineticBlock.AXIS_ALONG_FIRST_COORDINATE, true));
+			DrawersHarness.drawer(level, carriage.above(1), "quad_drawer",
+				new ItemStack(Items.COBBLESTONE, 120), new ItemStack(Items.DIAMOND, 7), new ItemStack(Items.REDSTONE, 64), new ItemStack(Items.OAK_LOG, 33));
+			level.setBlockAndUpdate(carriage.above(2), Blocks.CHEST.defaultBlockState());
+			if (level.getBlockEntity(carriage.above(2)) instanceof net.minecraft.world.level.block.entity.ChestBlockEntity chest) {
+				chest.setItem(0, new ItemStack(Items.GOLD_INGOT, 40));
+				chest.setItem(1, new ItemStack(Items.APPLE, 12));
+			}
+			level.setBlockAndUpdate(carriage.above(3), com.tom.storagemod.Content.terminal.get().defaultBlockState()
+				.setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.EAST));
+			level.setBlockAndUpdate(carriage.above(4), BuiltInRegistries.BLOCK.get(com.simibubi.create.compat.Mods.EXTENDED_DRAWERS.rl("access_point")).defaultBlockState());
+			level.addFreshEntity(new com.simibubi.create.content.contraptions.glue.SuperGlueEntity(level,
+				new net.minecraft.world.phys.AABB(carriage.above(1)).expandTowards(0, 3, 0)));
+			player.teleportTo(level, ORIGIN.getX() + 3.2, ORIGIN.getY() + 3.2, ORIGIN.getZ() + LENGTH - 4.8, 40, 8);
 		}
 	}
 

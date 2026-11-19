@@ -122,6 +122,7 @@ public class Create implements ModInitializer {
 		init();
 		com.simibubi.create.compat.Mods.TRINKETS.executeIfInstalled(() -> com.simibubi.create.compat.trinkets.TrinketsCompat::init);
 		com.simibubi.create.compat.Mods.EXTENDED_DRAWERS.executeIfInstalled(() -> com.simibubi.create.compat.extendeddrawers.ExtendedDrawersCompat::init);
+		com.simibubi.create.compat.Mods.TOMS_STORAGE.executeIfInstalled(() -> com.simibubi.create.compat.tomsstorage.TomsStorageCompat::init);
 		CreateEventBus.BUS.post(new com.simibubi.create.foundation.event.lifecycle.FMLCommonSetupEvent());
 		if (net.fabricmc.loader.api.FabricLoader.getInstance().getEnvironmentType() == net.fabricmc.api.EnvType.SERVER)
 			CreateEventBus.BUS.post(new com.simibubi.create.foundation.event.lifecycle.FMLLoadCompleteEvent()); // client posts it after client setup

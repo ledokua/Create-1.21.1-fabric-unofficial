@@ -1,5 +1,13 @@
 # Changelog
 
+## 6.0.11-fabric.20
+
+**Tom's Simple Storage terminal on contraptions** (needs this version on clients too)
+- Right-clicking a Tom's storage terminal on a moving contraption or train opens the terminal over everything stored on
+  that contraption: drawers, chests, vaults, ... as one list, with taking out and putting in as usual. With Extended
+  Drawers installed, its access point does the same. Sort and search settings stay with the terminal block.
+- The crafting terminal isn't covered (its crafting grid is tied to the placed block).
+
 ## 6.0.11-fabric.19
 
 - Drawers on a moving contraption show their items, counts and icons again (client). Extended Drawers only draws
