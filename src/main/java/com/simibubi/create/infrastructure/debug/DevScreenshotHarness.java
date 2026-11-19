@@ -36,6 +36,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
@@ -117,6 +118,11 @@ public final class DevScreenshotHarness {
 		if ("terminalcontraption".equals(mode)) {
 			Create.LOGGER.info("[harness] Tom's terminal on a contraption harness armed");
 			ClientTickEvents.END_CLIENT_TICK.register(TerminalHarness::tick);
+			return;
+		}
+		if ("drawerclicks".equals(mode)) {
+			Create.LOGGER.info("[harness] drawer clicks on a contraption harness armed");
+			ClientTickEvents.END_CLIENT_TICK.register(DrawerClickHarness::tick);
 			return;
 		}
 		if ("usekey".equals(mode)) {
@@ -1212,6 +1218,164 @@ public final class DevScreenshotHarness {
 			level.addFreshEntity(new com.simibubi.create.content.contraptions.glue.SuperGlueEntity(level,
 				new net.minecraft.world.phys.AABB(carriage.above(1)).expandTowards(0, 3, 0)));
 			player.teleportTo(level, ORIGIN.getX() + 3.2, ORIGIN.getY() + 3.2, ORIGIN.getZ() + LENGTH - 4.8, 40, 8);
+		}
+	}
+
+	/**
+	 * {@code CREATE_HARNESS=drawerclicks} (needs {@code -PwithDrawers}): a quad drawer (cobblestone 120, diamonds 7,
+	 * redstone 64, logs 33) on a slowly moving gantry carriage, facing the player. The player aims at one slot at a time and
+	 * the real use/attack keys are pressed, so Create's client ray trace, the packets and the server-side slot choice all
+	 * run: right-click with cobblestone, left-click a diamond, sneak-left-click redstone, double right-click cobblestone.
+	 * Logs the mounted drawer's contents and the player's inventory after each step.
+	 */
+	private static final class DrawerClickHarness {
+		private static final BlockPos ORIGIN = BASE.offset(-40, 0, 110);
+		private static final int LENGTH = 24;
+		private static int step;
+
+		static void tick(Minecraft mc) {
+			if (done || mc.level == null || mc.player == null || mc.getSingleplayerServer() == null)
+				return;
+			mc.options.pauseOnLostFocus = false;
+			tick++;
+			MinecraftServer server = mc.getSingleplayerServer();
+			if (tick == 30)
+				server.execute(() -> build(server));
+			if (tick == 70)
+				server.execute(() -> server.overworld().setBlockAndUpdate(ORIGIN.north(), AllBlocks.CREATIVE_MOTOR.getDefaultState()
+					.setValue(BlockStateProperties.FACING, Direction.SOUTH)));
+			if (tick < 90)
+				return;
+			// slots seen from the player (looking west at the east-facing front): 0 top-left, 1 top-right, 2 bottom-left, 3 bottom-right
+			switch (tick) {
+				case 90 -> {
+					mc.player.getInventory().selected = 0;
+					server.execute(() -> give(server, 0, new ItemStack(Items.COBBLESTONE, 64)));
+					aimSlot = 0;
+				}
+				case 100 -> click(mc, true);
+				case 112 -> log(server, "after right-click with 64 cobblestone on slot 0");
+				case 113 -> aimSlot = 1;
+				case 120 -> click(mc, false);
+				case 132 -> log(server, "after left-click on slot 1 (diamonds)");
+				case 133 -> aimSlot = 2;
+				case 136 -> mc.options.keyShift.setDown(true);
+				case 142 -> click(mc, false);
+				case 148 -> mc.options.keyShift.setDown(false);
+				case 156 -> log(server, "after sneak-left-click on slot 2 (redstone)");
+				case 160 -> {
+					aimSlot = 0;
+					server.execute(() -> {
+						give(server, 0, new ItemStack(Items.COBBLESTONE, 10));
+						give(server, 5, new ItemStack(Items.COBBLESTONE, 64));
+						give(server, 6, new ItemStack(Items.COBBLESTONE, 30));
+					});
+				}
+				case 170 -> click(mc, true);
+				case 174 -> click(mc, true);
+				case 190 -> {
+					log(server, "after a double right-click on slot 0 (10 held + 94 more cobblestone in the inventory)");
+					screenshot(mc, "drawerclicks");
+				}
+				case 196 -> {
+					Create.LOGGER.info("[harness] done");
+					done = true;
+					mc.stop();
+				}
+				default -> aim(mc);
+			}
+		}
+
+		private static void give(MinecraftServer server, int slot, ItemStack stack) {
+			ServerPlayer player = server.getPlayerList().getPlayer(Minecraft.getInstance().player.getUUID());
+			player.getInventory().setItem(slot, stack);
+		}
+
+		private static com.simibubi.create.content.contraptions.AbstractContraptionEntity contraption(net.minecraft.world.level.Level level) {
+			for (var e : level.getEntitiesOfClass(com.simibubi.create.content.contraptions.AbstractContraptionEntity.class,
+				new net.minecraft.world.phys.AABB(ORIGIN).inflate(40)))
+				if (e.getContraption() != null)
+					return e;
+			return null;
+		}
+
+		private static final double[][] SLOT_OFFSETS = {{0.72, 0.72}, {0.28, 0.72}, {0.72, 0.3}, {0.28, 0.3}}; // {z, y} in the block
+
+		private static int aimSlot;
+
+		private static void aim(Minecraft mc) {
+			var ce = contraption(mc.level);
+			if (ce == null)
+				return;
+			BlockPos drawer = null;
+			for (var entry : ce.getContraption().getBlocks().entrySet())
+				if (BuiltInRegistries.BLOCK.getKey(entry.getValue().state().getBlock()).getPath().equals("quad_drawer"))
+					drawer = entry.getKey();
+			if (drawer == null)
+				return;
+			double[] o = SLOT_OFFSETS[aimSlot];
+			net.minecraft.world.phys.Vec3 target = ce.toGlobalVector(new net.minecraft.world.phys.Vec3(drawer.getX() + 1.0, drawer.getY() + o[1], drawer.getZ() + o[0]), 1);
+			net.minecraft.world.phys.Vec3 eye = mc.player.getEyePosition();
+			net.minecraft.world.phys.Vec3 d = target.subtract(eye);
+			mc.player.setYRot((float) (Math.toDegrees(Math.atan2(d.z, d.x)) - 90));
+			mc.player.setXRot((float) -Math.toDegrees(Math.atan2(d.y, Math.sqrt(d.x * d.x + d.z * d.z))));
+		}
+
+		private static void click(Minecraft mc, boolean use) {
+			aim(mc);
+			net.minecraft.client.KeyMapping.click((use ? mc.options.keyUse : mc.options.keyAttack).getDefaultKey());
+		}
+
+		private static void log(MinecraftServer server, String what) {
+			server.execute(() -> {
+				var ce = contraption(server.overworld());
+				ServerPlayer player = server.getPlayerList().getPlayer(Minecraft.getInstance().player.getUUID());
+				StringBuilder drawer = new StringBuilder();
+				if (ce != null)
+					ce.getContraption().getStorage().getAllItemStorages().values().forEach(storage -> {
+						for (int i = 0; i < storage.getSlots(); i++)
+							drawer.append(storage.getStackInSlot(i)).append("; ");
+					});
+				Object2IntOpenHashMap<String> inv = new Object2IntOpenHashMap<>();
+				for (ItemStack stack : player.getInventory().items)
+					if (!stack.isEmpty())
+						inv.addTo(BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath(), stack.getCount());
+				Create.LOGGER.info("[harness] drawerclicks {}: drawer [{}] player {}", what, drawer, inv);
+			});
+		}
+
+		private static void build(MinecraftServer server) {
+			ServerLevel level = server.overworld();
+			ServerPlayer player = server.getPlayerList().getPlayer(Minecraft.getInstance().player.getUUID());
+			player.setGameMode(GameType.SURVIVAL);
+			player.getAbilities().mayfly = true;
+			player.getAbilities().flying = true;
+			player.onUpdateAbilities();
+			player.getInventory().clearContent();
+			level.setDayTime(6000);
+			for (net.minecraft.world.entity.Entity e : level.getEntitiesOfClass(net.minecraft.world.entity.Entity.class,
+				new net.minecraft.world.phys.AABB(ORIGIN).inflate(40), e -> !(e instanceof net.minecraft.world.entity.player.Player)))
+				e.discard();
+			for (int x = -6; x <= 6; x++)
+				for (int z = -3; z <= LENGTH + 3; z++) {
+					level.setBlockAndUpdate(ORIGIN.offset(x, -1, z), Blocks.SMOOTH_STONE.defaultBlockState());
+					for (int y = 0; y <= 6; y++)
+						level.setBlockAndUpdate(ORIGIN.offset(x, y, z), Blocks.AIR.defaultBlockState());
+				}
+			BlockState shaft = AllBlocks.GANTRY_SHAFT.getDefaultState().setValue(BlockStateProperties.FACING, Direction.SOUTH);
+			for (int z = 0; z < LENGTH; z++)
+				level.setBlockAndUpdate(ORIGIN.offset(0, 0, z), shaft);
+			for (int z = 0; z < LENGTH; z++) {
+				BlockPos pos = ORIGIN.offset(0, 0, z);
+				level.setBlockAndUpdate(pos, net.minecraft.world.level.block.Block.updateFromNeighbourShapes(level.getBlockState(pos), level, pos));
+			}
+			BlockPos carriage = ORIGIN.offset(0, 1, LENGTH - 2);
+			level.setBlockAndUpdate(carriage, AllBlocks.GANTRY_CARRIAGE.getDefaultState()
+				.setValue(BlockStateProperties.FACING, Direction.UP)
+				.setValue(com.simibubi.create.content.kinetics.base.DirectionalAxisKineticBlock.AXIS_ALONG_FIRST_COORDINATE, true));
+			DrawersHarness.drawer(level, carriage.above(), "quad_drawer",
+				new ItemStack(Items.COBBLESTONE, 120), new ItemStack(Items.DIAMOND, 7), new ItemStack(Items.REDSTONE, 64), new ItemStack(Items.OAK_LOG, 33));
+			player.teleportTo(level, carriage.getX() + 3.0, carriage.getY() + 0.4, carriage.getZ() - 3.5, 90, 0);
 		}
 	}
 

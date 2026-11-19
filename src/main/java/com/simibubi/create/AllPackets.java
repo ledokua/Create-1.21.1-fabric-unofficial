@@ -128,6 +128,8 @@ public enum AllPackets implements BasePacketPayload.PacketTypeProvider {
 	CONFIGURE_FILTER(FilterScreenPacket.class, FilterScreenPacket.STREAM_CODEC),
 	EXTENDO_INTERACT(ExtendoGripInteractionPacket.class, ExtendoGripInteractionPacket.STREAM_CODEC),
 	CONTRAPTION_INTERACT(ContraptionInteractionPacket.class, ContraptionInteractionPacket.STREAM_CODEC),
+	// [Fabric port] right/left-click on an Extended Drawers drawer front riding a contraption (compat/extendeddrawers)
+	CONTRAPTION_DRAWER_CLICK(com.simibubi.create.compat.extendeddrawers.ContraptionDrawerClickPacket.class, com.simibubi.create.compat.extendeddrawers.ContraptionDrawerClickPacket.STREAM_CODEC),
 	CLIENT_MOTION(ClientMotionPacket.class, ClientMotionPacket.STREAM_CODEC),
 	PLACE_ARM(ArmPlacementPacket.class, ArmPlacementPacket.STREAM_CODEC),
 	PLACE_PACKAGE_PORT(PackagePortPlacementPacket.class, PackagePortPlacementPacket.STREAM_CODEC),

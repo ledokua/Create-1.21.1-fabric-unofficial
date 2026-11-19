@@ -126,4 +126,10 @@ public final class ExtendedDrawersCompat {
 			drawer.onSlotChanged(true); // detached (no level): only re-sorts the slots
 		return moved;
 	}
+
+	static boolean click(net.minecraft.server.level.ServerPlayer player, com.simibubi.create.content.contraptions.AbstractContraptionEntity entity,
+						 net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate.StructureBlockInfo info, BlockEntity drawer,
+						 net.minecraft.world.phys.Vec3 localHit, net.minecraft.core.Direction face, boolean use) {
+		return loaded && DrawerContraptionClicks.click(player, entity, info, drawer, localHit, face, use);
+	}
 }

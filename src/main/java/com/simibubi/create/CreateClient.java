@@ -95,6 +95,7 @@ public class CreateClient implements ClientModInitializer {
 
 		// (upstream's FTBIntegration is a no-op "until FTB Library's new config system settles")
 		Mods.SODIUM.executeIfInstalled(() -> () -> com.simibubi.create.compat.sodium.SodiumCompat.init());
+		Mods.EXTENDED_DRAWERS.executeIfInstalled(() -> () -> com.simibubi.create.compat.extendeddrawers.ExtendedDrawersClientCompat.init());
 		PojavChecker.init();
 	}
 

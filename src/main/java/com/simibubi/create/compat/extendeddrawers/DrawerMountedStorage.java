@@ -101,7 +101,19 @@ public class DrawerMountedStorage extends MountedItemStorage implements SyncedMo
 
 	@Override
 	public boolean handleInteraction(ServerPlayer player, Contraption contraption, StructureBlockInfo info) {
-		return false; // drawers have no inventory screen
+		return false; // no inventory screen; clicks on the front come as ContraptionDrawerClickPacket
+	}
+
+	/** A right- or left-click on the drawer front while it moves ({@link ContraptionDrawerClickPacket}). */
+	public boolean handleClick(ServerPlayer player, com.simibubi.create.content.contraptions.AbstractContraptionEntity entity,
+							   StructureBlockInfo info, net.minecraft.world.phys.Vec3 localHit, net.minecraft.core.Direction face, boolean use) {
+		handler();
+		if (drawer == null)
+			return false;
+		boolean done = ExtendedDrawersCompat.click(player, entity, info, drawer, localHit, face, use);
+		if (done)
+			dirty = true;
+		return done;
 	}
 
 	// SyncedMountedStorage: keeps the drawer front on the moving contraption current
