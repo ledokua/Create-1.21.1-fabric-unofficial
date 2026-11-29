@@ -78,7 +78,10 @@ public final class ObjModel {
 	private static Geometry parse(ResourceLocation objLocation) {
 		Geometry geometry = new Geometry();
 		ResourceManager manager = Minecraft.getInstance().getResourceManager();
-		String currentMaterial = "";
+		// NeoForge skips faces outside any usemtl (it bakes only meshes that have a material). Blender helper objects
+		// end up there: the roller wheel's OBJ has two invisible bounding boxes, up to 76 blocks long, which were drawn
+		// here with the missing texture (the giant magenta box in the roller ponder).
+		String currentMaterial = null;
 		try (BufferedReader reader = manager.openAsReader(objLocation)) {
 			String line;
 			while ((line = reader.readLine()) != null) {
@@ -97,6 +100,8 @@ public final class ObjModel {
 						loadMtl(manager, ResourceLocation.fromNamespaceAndPath(objLocation.getNamespace(), dir + parts[1]), geometry);
 					}
 					case "f" -> {
+						if (currentMaterial == null)
+							continue;
 						int[][] face = new int[parts.length - 1][];
 						for (int i = 1; i < parts.length; i++) {
 							String[] idx = parts[i].split("/", -1);

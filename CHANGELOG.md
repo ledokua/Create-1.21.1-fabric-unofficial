@@ -1,5 +1,11 @@
 # Changelog
 
+## 6.0.11-fabric.22
+
+- Mechanical rollers no longer draw a giant magenta box around themselves (seen in the "Clearing and Paving with the
+  Roller" ponder, where it also hid the track ties). The roller wheel's OBJ model contains two invisible Blender
+  helper boxes without a material; NeoForge's OBJ loader skips such faces, the port's loader drew them. Client side.
+
 ## 6.0.11-fabric.21
 
 **Drawer clicks on contraptions** (needs this version on clients too)

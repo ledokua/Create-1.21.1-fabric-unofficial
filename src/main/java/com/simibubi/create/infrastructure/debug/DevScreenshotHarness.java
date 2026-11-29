@@ -110,6 +110,25 @@ public final class DevScreenshotHarness {
 			ClientTickEvents.END_CLIENT_TICK.register(GantryRenderHarness::tick);
 			return;
 		}
+		if ("ponder".equals(mode)) {
+			Create.LOGGER.info("[harness] ponder scene harness armed");
+			ClientTickEvents.END_CLIENT_TICK.register(mc -> {
+				if (done || mc.level == null || mc.player == null)
+					return;
+				mc.options.pauseOnLostFocus = false;
+				tick++;
+				if (tick == 40)
+					mc.setScreen(PonderUI.of(ponderTarget()));
+				if (tick > 40 && ((tick - 40) % 40 == 0 || ("true".equals(System.getenv("CREATE_HARNESS_PONDER_DENSE")) && tick - 40 <= 120 && (tick - 40) % 4 == 0)))
+					screenshot(mc, "ponderscene-" + (tick - 40));
+				if (tick >= 40 + 40 * 22) {
+					done = true;
+					Create.LOGGER.info("[harness] done");
+					mc.stop();
+				}
+			});
+			return;
+		}
 		if ("drawercontraption".equals(mode)) {
 			Create.LOGGER.info("[harness] Extended Drawers on a contraption harness armed");
 			ClientTickEvents.END_CLIENT_TICK.register(DrawersHarness::tick);
