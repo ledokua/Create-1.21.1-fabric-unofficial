@@ -137,7 +137,7 @@ public class KineticBlockEntity extends SmartBlockEntity implements IHaveGoggleI
 			BlockEntity blockEntity = level.getBlockEntity(source);
 			KineticBlockEntity sourceBE =
 				blockEntity instanceof KineticBlockEntity ? (KineticBlockEntity) blockEntity : null;
-			if (sourceBE == null || sourceBE.speed == 0) {
+			if (sourceBE == null || sourceBE.speed == 0 || isInSourceLoop(sourceBE)) {
 				removeSource();
 				detachKinetics();
 				return;
@@ -150,6 +150,28 @@ public class KineticBlockEntity extends SmartBlockEntity implements IHaveGoggleI
 			if (getGeneratedSpeed() == 0)
 				speed = 0;
 		}
+	}
+
+	private static final int SOURCE_LOOP_CHECK_DEPTH = 8;
+
+	/**
+	 * [Fabric port] Whether following the sources from {@code sourceBE} leads back here. That happens with stale saved
+	 * state: a block of a running line vanishes (e.g. a chunk saved half-updated), its neighbour keeps turning with the
+	 * vanished block's position as source, and a block placed there takes its speed from that neighbour. The two then
+	 * name each other as source; the check above only asks whether the source still turns, so the pair turned forever
+	 * and powered whatever was attached (player report: a gantry shaft line kept turning after its gearbox was broken).
+	 * Such loops come from a block placed where its own dependent's source points, so a short walk finds them.
+	 */
+	private boolean isInSourceLoop(KineticBlockEntity sourceBE) {
+		KineticBlockEntity current = sourceBE;
+		for (int i = 0; i < SOURCE_LOOP_CHECK_DEPTH && current != null && current.hasSource(); i++) {
+			if (current.source.equals(worldPosition))
+				return true;
+			if (!level.isLoaded(current.source))
+				return false;
+			current = level.getBlockEntity(current.source) instanceof KineticBlockEntity next ? next : null;
+		}
+		return false;
 	}
 
 	public void updateFromNetwork(float maxStress, float currentStress, int networkSize) {

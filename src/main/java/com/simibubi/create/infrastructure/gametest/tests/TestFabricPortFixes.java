@@ -464,6 +464,111 @@ public class TestFabricPortFixes {
 	}
 
 	/**
+	 * Player report: a gantry shaft line kept spinning, and powering machines, after its gearbox was broken. One shaft of
+	 * the running line had gone missing and was placed back. Rebuild that: motor (via a gearbox, or directly) into five
+	 * gantry shafts, take the middle one out, put a new one in (in either direction), break the source, and after two
+	 * kinetic validation rounds every shaft must be still.
+	 */
+	@GameTest(template = "empty", timeoutTicks = 400)
+	public static void gantryShaftStopsAfterSourceRemoved(CreateGameTestHelper helper) {
+		int[][] cases = { { 1, 0 }, { 0, 0 }, { 1, 1 }, { 0, 1 } }; // {gearbox?, replacement reversed?}
+		for (int c = 0; c < cases.length; c++) {
+			int z = 1 + c;
+			boolean gearbox = cases[c][0] == 1, reversed = cases[c][1] == 1;
+			BlockPos motor = new BlockPos(0, 1, z);
+			int first = gearbox ? 2 : 1;
+			helper.setBlock(motor, AllBlocks.CREATIVE_MOTOR.getDefaultState().setValue(BlockStateProperties.FACING, Direction.EAST));
+			if (gearbox)
+				helper.setBlock(new BlockPos(1, 1, z), AllBlocks.GEARBOX.getDefaultState()
+					.setValue(BlockStateProperties.AXIS, Direction.Axis.Y));
+			for (int x = first; x < first + 5 && x < 7; x++)
+				helper.setBlock(new BlockPos(x, 1, z), AllBlocks.GANTRY_SHAFT.getDefaultState().setValue(BlockStateProperties.FACING, Direction.EAST));
+			BlockPos middle = new BlockPos(first + 2, 1, z);
+			helper.runAfterDelay(20, () -> helper.setBlock(middle, Blocks.AIR));
+			helper.runAfterDelay(30, () -> helper.setBlock(middle, AllBlocks.GANTRY_SHAFT.getDefaultState()
+				.setValue(BlockStateProperties.FACING, reversed ? Direction.WEST : Direction.EAST)));
+			helper.runAfterDelay(50, () -> helper.setBlock(gearbox ? new BlockPos(1, 1, z) : motor, Blocks.AIR));
+		}
+		helper.runAfterDelay(15, () -> {
+			for (int c = 0; c < cases.length; c++) {
+				int first = cases[c][0] == 1 ? 2 : 1;
+				var be = helper.getBlockEntity(AllBlockEntityTypes.GANTRY_SHAFT.get(), new BlockPos(first + 4 > 6 ? 6 : first + 4, 1, 1 + c));
+				helper.assertTrue(be.getSpeed() != 0, "case " + c + ": line not turning at the start");
+			}
+		});
+		helper.runAfterDelay(50 + 2 * 60 + 20, () -> {
+			StringBuilder spinning = new StringBuilder();
+			for (int c = 0; c < cases.length; c++) {
+				int first = cases[c][0] == 1 ? 2 : 1;
+				for (int x = first; x < first + 5 && x < 7; x++) {
+					BlockPos pos = new BlockPos(x, 1, 1 + c);
+					if (helper.getLevel().getBlockEntity(helper.absolutePos(pos)) instanceof com.simibubi.create.content.kinetics.base.KineticBlockEntity kbe
+						&& kbe.getSpeed() != 0)
+						spinning.append(" case ").append(c).append(" x=").append(x).append(" speed=").append(kbe.getSpeed())
+							.append(" source=").append(kbe.hasSource() ? helper.relativePos(kbe.source) : null);
+				}
+			}
+			helper.assertTrue(spinning.isEmpty(), "still turning after the source was removed:" + spinning);
+			helper.succeed();
+		});
+	}
+
+	/**
+	 * The player's actual case: a shaft of a running gantry line vanished (logging in), leaving its neighbour spinning with
+	 * the missing shaft's position as its saved source. A new shaft placed there can take its speed from that stale
+	 * neighbour, and the two then name each other as source: validation only checks that the source still turns, so the
+	 * pair turns forever and drives whatever is attached. Rebuild the stale state on both sides of the gap; after the
+	 * motor is broken and two validation rounds, everything must be still.
+	 */
+	@GameTest(template = "empty", timeoutTicks = 400)
+	public static void gantryShaftNoSelfPoweringLoop(CreateGameTestHelper helper) {
+		boolean[] motorEast = { true, false };
+		for (int c = 0; c < 2; c++) {
+			int z = 1 + 2 * c;
+			boolean east = motorEast[c];
+			BlockPos motor = new BlockPos(east ? 6 : 0, 1, z);
+			helper.setBlock(motor, AllBlocks.CREATIVE_MOTOR.getDefaultState()
+				.setValue(BlockStateProperties.FACING, east ? Direction.WEST : Direction.EAST));
+			for (int x = 1; x <= 5; x++)
+				helper.setBlock(new BlockPos(x, 1, z), AllBlocks.GANTRY_SHAFT.getDefaultState().setValue(BlockStateProperties.FACING, Direction.EAST));
+			BlockPos gap = new BlockPos(3, 1, z);
+			int away = east ? -1 : 1; // the side of the gap away from the motor
+			float[] saved = new float[2];
+			long[] savedNetwork = new long[1];
+			helper.runAfterDelay(20, () -> {
+				var near = helper.getBlockEntity(AllBlockEntityTypes.GANTRY_SHAFT.get(), gap.offset(away, 0, 0));
+				saved[0] = near.getSpeed();
+				savedNetwork[0] = near.network == null ? 0 : near.network;
+				helper.setBlock(gap, Blocks.AIR);
+				// the stale state a vanished shaft leaves: the far side keeps turning, its source pointing into the gap
+				var b1 = helper.getBlockEntity(AllBlockEntityTypes.GANTRY_SHAFT.get(), gap.offset(away, 0, 0));
+				var b2 = helper.getBlockEntity(AllBlockEntityTypes.GANTRY_SHAFT.get(), gap.offset(2 * away, 0, 0));
+				b1.setSpeed(saved[0]);
+				b1.source = helper.absolutePos(gap);
+				b1.setNetwork(savedNetwork[0]);
+				b2.setSpeed(saved[0]);
+				b2.source = helper.absolutePos(gap.offset(away, 0, 0));
+				b2.setNetwork(savedNetwork[0]);
+			});
+			helper.runAfterDelay(25, () -> helper.setBlock(gap, AllBlocks.GANTRY_SHAFT.getDefaultState().setValue(BlockStateProperties.FACING, Direction.EAST)));
+			helper.runAfterDelay(40, () -> helper.setBlock(motor, Blocks.AIR));
+		}
+		helper.runAfterDelay(40 + 2 * 60 + 20, () -> {
+			StringBuilder spinning = new StringBuilder();
+			for (int c = 0; c < 2; c++)
+				for (int x = 1; x <= 5; x++) {
+					BlockPos pos = new BlockPos(x, 1, 1 + 2 * c);
+					if (helper.getLevel().getBlockEntity(helper.absolutePos(pos)) instanceof com.simibubi.create.content.kinetics.base.KineticBlockEntity kbe
+						&& kbe.getSpeed() != 0)
+						spinning.append(" [motor ").append(c == 0 ? "east" : "west").append("] x=").append(x).append(" speed=").append(kbe.getSpeed())
+							.append(" source=").append(kbe.hasSource() ? helper.relativePos(kbe.source) : null);
+				}
+			helper.assertTrue(spinning.isEmpty(), "still turning without a source:" + spinning);
+			helper.succeed();
+		});
+	}
+
+	/**
 	 * Diving boots still pull a mob down in water; mobs without boots on land get no persistent data and no marker work.
 	 */
 	@GameTest(template = "empty", timeoutTicks = 60)

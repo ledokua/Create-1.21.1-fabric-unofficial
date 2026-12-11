@@ -1,5 +1,14 @@
 # Changelog
 
+## 6.0.11-fabric.23
+
+- Kinetic blocks can no longer keep each other turning without a source (player report: a gantry shaft line kept
+  turning, and powering machines, after its gearbox was broken). When a block of a running line vanished, its
+  neighbour kept its old speed with the missing block as source; a block placed into the gap could take its speed from
+  that neighbour, and the two then counted as each other's source forever. The periodic source check now also follows
+  the source chain a few steps and stops a loop. Existing loops in the world stop at the first check after the update.
+  Server side.
+
 ## 6.0.11-fabric.22
 
 - Mechanical rollers no longer draw a giant magenta box around themselves (seen in the "Clearing and Paving with the
