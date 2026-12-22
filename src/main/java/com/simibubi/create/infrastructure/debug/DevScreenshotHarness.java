@@ -144,6 +144,11 @@ public final class DevScreenshotHarness {
 			ClientTickEvents.END_CLIENT_TICK.register(DrawerClickHarness::tick);
 			return;
 		}
+		if ("worldleak".equals(mode)) {
+			Create.LOGGER.info("[harness] world leak harness armed");
+			ClientTickEvents.END_CLIENT_TICK.register(WorldLeakHarness::tick);
+			return;
+		}
 		if ("usekey".equals(mode)) {
 			Create.LOGGER.info("[harness] use key repeat harness armed");
 			ClientTickEvents.END_CLIENT_TICK.register(UseKeyHarness::tick);
@@ -1481,6 +1486,142 @@ public final class DevScreenshotHarness {
 			DrawersHarness.drawer(level, carriage.above(), "quad_drawer",
 				new ItemStack(Items.COBBLESTONE, 120), new ItemStack(Items.DIAMOND, 7), new ItemStack(Items.REDSTONE, 64), new ItemStack(Items.OAK_LOG, 33));
 			player.teleportTo(level, carriage.getX() + 3.0, carriage.getY() + 0.4, carriage.getZ() - 3.5, 90, 0);
+		}
+	}
+
+	/**
+	 * {@code CREATE_HARNESS=worldleak}: copycat glow (both sides) when placed, changed, after a chunk reload, a dimension
+	 * change and a rejoin; block entities are removed in every world on the way. Then, on the title screen after a full GC,
+	 * logs which of the visited client and server levels are still in memory ({@code CREATE_HARNESS_DUMP=<file>} also dumps the heap).
+	 */
+	private static final class WorldLeakHarness {
+		private static final BlockPos POS = new BlockPos(5000, 150, 5000);
+		private static final java.util.List<java.lang.ref.WeakReference<net.minecraft.world.level.Level>> levels = new java.util.ArrayList<>();
+		private static final java.util.List<String> names = new java.util.ArrayList<>();
+		private static net.minecraft.world.level.Level lastClient;
+		private static int step;
+		private static int wait = 40;
+		private static int reloadChecks;
+
+		static void tick(Minecraft mc) {
+			if (done)
+				return;
+			mc.options.pauseOnLostFocus = false;
+			mc.options.renderDistance().set(4);
+			if (mc.level != lastClient) {
+				lastClient = mc.level;
+				track(mc.level);
+			}
+			boolean titlePhase = step == 9 || step >= 12;
+			if (!titlePhase && (mc.level == null || mc.player == null || mc.getSingleplayerServer() == null || mc.screen instanceof net.minecraft.client.gui.screens.ReceivingLevelScreen))
+				return;
+			if (--wait > 0)
+				return;
+			MinecraftServer server = mc.getSingleplayerServer();
+			int current = step++;
+			wait = 40;
+			switch (current) {
+				case 0 -> { server.execute(() -> server.getAllLevels().forEach(WorldLeakHarness::track)); go(server, server.overworld(), POS); }
+				case 1 -> server.execute(() -> { place(server.overworld()); material(server, Blocks.GLOWSTONE); });
+				case 2 -> { check(mc, "placed, glowstone", 15); server.execute(() -> material(server, Blocks.MAGMA_BLOCK)); }
+				case 3 -> { check(mc, "changed to magma", 3); server.execute(() -> material(server, Blocks.GLOWSTONE)); }
+				case 4 -> { check(mc, "changed back", 15); go(server, server.overworld(), POS.offset(2000, 0, 0)); wait = 120; }
+				case 5 -> {
+					Create.LOGGER.info("[harness] worldleak chunk loaded while away: {}", server.overworld().getChunkSource().hasChunk(POS.getX() >> 4, POS.getZ() >> 4));
+					go(server, server.overworld(), POS);
+				}
+				case 6 -> {
+					check(mc, "after chunk reload", 15);
+					if (reloadChecks++ < 3) { // the light engine may still be catching up
+						step--;
+						return;
+					}
+					go(server, server.getLevel(net.minecraft.world.level.Level.NETHER), POS);
+				}
+				case 7 -> { server.execute(() -> chest(server.getLevel(net.minecraft.world.level.Level.NETHER))); go(server, server.overworld(), POS); wait = 60; }
+				case 8 -> { check(mc, "after dimension change", 15); server.execute(() -> chest(server.overworld())); leave(mc); }
+				case 9 -> mc.createWorldOpenFlows().openWorld("New World (1)", () -> {});
+				case 10 -> { check(mc, "after rejoin", 15); server.execute(() -> { server.getAllLevels().forEach(WorldLeakHarness::track); chest(server.overworld()); server.overworld().setBlockAndUpdate(POS, Blocks.AIR.defaultBlockState()); }); }
+				case 11 -> { check(mc, "removed", 0); leave(mc); }
+				default -> report(mc);
+			}
+		}
+
+		private static synchronized void track(net.minecraft.world.level.Level level) {
+			if (level == null)
+				return;
+			levels.add(new java.lang.ref.WeakReference<>(level));
+			names.add((level.isClientSide ? "client " : "server ") + level.dimension().location().getPath() + " #" + levels.size());
+		}
+
+		private static void go(MinecraftServer server, ServerLevel level, BlockPos pos) {
+			server.execute(() -> {
+				ServerPlayer player = server.getPlayerList().getPlayers().get(0);
+				player.setGameMode(GameType.SPECTATOR);
+				player.teleportTo(level, pos.getX() + 0.5, pos.getY() + 3, pos.getZ() + 3.5, 180, 40);
+			});
+		}
+
+		private static void place(ServerLevel level) {
+			level.setBlockAndUpdate(POS, Blocks.AIR.defaultBlockState());
+			level.setBlockAndUpdate(POS, AllBlocks.COPYCAT_PANEL.getDefaultState());
+		}
+
+		private static void material(MinecraftServer server, net.minecraft.world.level.block.Block block) {
+			if (server.overworld().getBlockEntity(POS) instanceof CopycatBlockEntity be) {
+				be.setConsumedItem(new ItemStack(block));
+				be.setMaterial(block.defaultBlockState());
+			}
+		}
+
+		/** Places and removes a chest: any removed block entity used to register the level. */
+		private static void chest(ServerLevel level) {
+			BlockPos pos = POS.offset(3, 0, 0);
+			level.setBlockAndUpdate(pos, Blocks.CHEST.defaultBlockState());
+			level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState());
+			level.setBlockAndUpdate(pos.above(), Blocks.CHEST.defaultBlockState());
+			server(level).tell(new net.minecraft.server.TickTask(server(level).getTickCount() + 5, () -> level.setBlockAndUpdate(pos.above(), Blocks.AIR.defaultBlockState())));
+		}
+
+		private static MinecraftServer server(ServerLevel level) {
+			return level.getServer();
+		}
+
+		private static void check(Minecraft mc, String what, int expected) {
+			var client = mc.level;
+			var server = mc.getSingleplayerServer().overworld();
+			int[] v = { client.getAuxLightManager(POS).getLightAt(POS), client.getBrightness(net.minecraft.world.level.LightLayer.BLOCK, POS),
+				server.getAuxLightManager(POS).getLightAt(POS), server.getBrightness(net.minecraft.world.level.LightLayer.BLOCK, POS) };
+			boolean ok = v[0] == expected && v[1] == expected; // the server only publishes its light in onLoad
+			Create.LOGGER.info("[harness] worldleak glow {}: {} expected {} got client stored/light {}/{} server {}/{}", what, ok ? "OK" : "WRONG", expected, v[0], v[1], v[2], v[3]);
+		}
+
+		private static void leave(Minecraft mc) {
+			mc.level.disconnect();
+			mc.disconnect(new net.minecraft.client.gui.screens.TitleScreen());
+			lastClient = null;
+		}
+
+		private static void report(Minecraft mc) {
+			for (int i = 0; i < 4; i++)
+				System.gc();
+			java.util.List<String> held = new java.util.ArrayList<>();
+			for (int i = 0; i < levels.size(); i++)
+				if (levels.get(i).get() != null)
+					held.add(names.get(i));
+			Create.LOGGER.info("[harness] worldleak visited {}", names);
+			Create.LOGGER.info("[harness] worldleak still in memory on the title screen: {} of {}: {}", held.size(), names.size(), held);
+			// CREATE_HARNESS_DUMP=<file.hprof>: what still holds them (only live objects are written)
+			String dump = System.getenv("CREATE_HARNESS_DUMP");
+			if (dump != null)
+				try {
+					java.lang.management.ManagementFactory.getPlatformMXBean(com.sun.management.HotSpotDiagnosticMXBean.class).dumpHeap(dump, true);
+				} catch (java.io.IOException e) {
+					Create.LOGGER.error("[harness] heap dump failed", e);
+				}
+			Create.LOGGER.info("[harness] done");
+			done = true;
+			mc.stop();
 		}
 	}
 

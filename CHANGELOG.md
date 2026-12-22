@@ -1,5 +1,12 @@
 # Changelog
 
+## 6.0.11-fabric.24
+
+- Memory leak: every world in which a block entity was removed (a chest broken, a sign replaced, ...) stayed in memory
+  until the game was closed, about 100 MB each on a client at render distance 20. The copycats' light storage was a
+  static weak map whose values referenced their own world. The lights are now stored in the world itself, and only once
+  one is set. Client and server (including singleplayer).
+
 ## 6.0.11-fabric.23
 
 - Kinetic blocks can no longer keep each other turning without a source (player report: a gantry shaft line kept

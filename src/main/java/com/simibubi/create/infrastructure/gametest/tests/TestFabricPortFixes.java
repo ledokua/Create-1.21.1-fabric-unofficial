@@ -569,6 +569,41 @@ public class TestFabricPortFixes {
 	}
 
 	/**
+	 * Copycats glow like their material (lights stored in the level, see AuxiliaryLightManager): set, change, remove. And
+	 * getters that aren't a level store nothing.
+	 */
+	@GameTest(template = "empty", timeoutTicks = 100)
+	public static void copycatGlowFollowsMaterial(CreateGameTestHelper helper) {
+		BlockPos pos = new BlockPos(3, 2, 3);
+		BlockPos abs = helper.absolutePos(pos);
+		Level level = helper.getLevel();
+		helper.setBlock(pos, AllBlocks.COPYCAT_PANEL.getDefaultState());
+		java.util.function.Consumer<net.minecraft.world.level.block.Block> material = block -> {
+			var be = (com.simibubi.create.content.decoration.copycat.CopycatBlockEntity) level.getBlockEntity(abs);
+			be.setMaterial(block.defaultBlockState()); // as upstream, only the client publishes its light here ...
+			be.onLoad(); // ... the server does it on load
+		};
+		java.util.function.BiConsumer<Integer, String> expect = (light, what) -> {
+			int stored = level.getAuxLightManager(abs).getLightAt(abs);
+			int actual = level.getBrightness(net.minecraft.world.level.LightLayer.BLOCK, abs);
+			// neighbouring tests may shine in a little (seen: 3), so "dark" only means the 15 from before is gone
+			helper.assertTrue(stored == light && (light == 0 ? actual < 10 : actual >= light), what + ": stored " + stored + ", block light " + actual + ", expected " + light);
+		};
+		material.accept(Blocks.GLOWSTONE);
+		helper.runAfterDelay(10, () -> { expect.accept(15, "glowstone"); material.accept(Blocks.STONE); });
+		helper.runAfterDelay(20, () -> { expect.accept(0, "stone"); material.accept(Blocks.MAGMA_BLOCK); });
+		helper.runAfterDelay(30, () -> { expect.accept(3, "magma"); material.accept(Blocks.GLOWSTONE); });
+		helper.runAfterDelay(40, () -> { expect.accept(15, "glowstone again"); helper.setBlock(pos, Blocks.AIR); });
+		helper.runAfterDelay(50, () -> {
+			expect.accept(0, "removed");
+			var none = net.minecraft.world.level.EmptyBlockGetter.INSTANCE.getAuxLightManager(abs);
+			none.setLightAt(abs, 15);
+			helper.assertTrue(none.getLightAt(abs) == 0, "a getter without a level stored a light");
+			helper.succeed();
+		});
+	}
+
+	/**
 	 * Diving boots still pull a mob down in water; mobs without boots on land get no persistent data and no marker work.
 	 */
 	@GameTest(template = "empty", timeoutTicks = 60)
