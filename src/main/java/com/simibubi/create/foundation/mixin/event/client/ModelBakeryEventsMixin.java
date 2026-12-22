@@ -16,7 +16,7 @@ import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.client.resources.model.ModelBakery;
 import net.minecraft.client.resources.model.ModelResourceLocation;
 
-/** NeoForge's {@code ModelEvent.ModifyBakingResult}: lets Create's ModelSwapper replace top-level baked models. */
+/** NeoForge's {@code ModelEvent.ModifyBakingResult}: for add-ons; Create's ModelSwapper doesn't use it (see there). */
 @Mixin(ModelBakery.class)
 public class ModelBakeryEventsMixin {
 	@Shadow

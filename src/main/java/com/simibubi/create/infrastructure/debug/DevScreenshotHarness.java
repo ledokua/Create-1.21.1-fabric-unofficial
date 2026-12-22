@@ -144,6 +144,11 @@ public final class DevScreenshotHarness {
 			ClientTickEvents.END_CLIENT_TICK.register(DrawerClickHarness::tick);
 			return;
 		}
+		if ("models".equals(mode)) {
+			Create.LOGGER.info("[harness] model swap harness armed");
+			ClientTickEvents.END_CLIENT_TICK.register(ModelsHarness::tick);
+			return;
+		}
 		if ("worldleak".equals(mode)) {
 			Create.LOGGER.info("[harness] world leak harness armed");
 			ClientTickEvents.END_CLIENT_TICK.register(WorldLeakHarness::tick);
@@ -1486,6 +1491,116 @@ public final class DevScreenshotHarness {
 			DrawersHarness.drawer(level, carriage.above(), "quad_drawer",
 				new ItemStack(Items.COBBLESTONE, 120), new ItemStack(Items.DIAMOND, 7), new ItemStack(Items.REDSTONE, 64), new ItemStack(Items.OAK_LOG, 33));
 			player.teleportTo(level, carriage.getX() + 3.0, carriage.getY() + 0.4, carriage.getZ() - 3.5, 90, 0);
+		}
+	}
+
+	/**
+	 * {@code CREATE_HARNESS=models}, {@code CREATE_HARNESS_TAG=<name>}: writes the model of every block state and item (wrapper
+	 * classes from the outside in, then the innermost model's quad count and sprites) to {@code create-models-<name>.txt},
+	 * takes screenshots of connected textures, copycats and custom rendered items, then does the same after a resource
+	 * reload (F3+T). For comparing setups, e.g. ModernFix's dynamic resources on and off.
+	 */
+	private static final class ModelsHarness {
+		private static final BlockPos ORIGIN = BASE.offset(-40, 0, 160);
+		private static final String TAG = System.getenv().getOrDefault("CREATE_HARNESS_TAG", "default");
+		private static java.util.concurrent.CompletableFuture<Void> reload;
+
+		static void tick(Minecraft mc) {
+			if (done || mc.level == null || mc.player == null || mc.getSingleplayerServer() == null)
+				return;
+			mc.options.pauseOnLostFocus = false;
+			mc.options.renderDistance().set(4);
+			if (reload != null && (!reload.isDone() || mc.getOverlay() != null))
+				return;
+			tick++;
+			try {
+				if (tick == 20)
+					mc.getSingleplayerServer().execute(() -> build(mc.getSingleplayerServer()));
+				if (tick == 80 || tick == 160)
+					capture(mc, TAG + (tick == 160 ? "-reloaded" : ""));
+				if (tick == 81)
+					reload = mc.reloadResourcePacks();
+				if (tick == 165) {
+					Create.LOGGER.info("[harness] done");
+					done = true;
+					mc.stop();
+				}
+			} catch (Throwable t) {
+				Create.LOGGER.error("[harness] failed", t);
+				done = true;
+				mc.stop();
+			}
+		}
+
+		private static void capture(Minecraft mc, String name) throws Exception {
+			screenshot(mc, "models-" + name); // first: what is drawn must not depend on the dump having baked everything
+			java.util.List<String> lines = new java.util.ArrayList<>();
+			for (var block : BuiltInRegistries.BLOCK)
+				for (BlockState state : block.getStateDefinition().getPossibleStates())
+					lines.add(state + " " + describe(mc.getBlockRenderer().getBlockModel(state), state));
+			for (var item : BuiltInRegistries.ITEM)
+				lines.add("item " + BuiltInRegistries.ITEM.getKey(item) + " " + describe(mc.getItemRenderer().getItemModelShaper().getItemModel(item), null));
+			File file = new File(mc.gameDirectory, "create-models-" + name + ".txt");
+			java.nio.file.Files.write(file.toPath(), lines);
+			Create.LOGGER.info("[harness] models {}: {} written", name, lines.size());
+		}
+
+		private static String describe(net.minecraft.client.resources.model.BakedModel model, BlockState state) throws Exception {
+			var original = com.simibubi.create.foundation.model.BakedModelWrapper.class.getDeclaredField("originalModel");
+			original.setAccessible(true);
+			StringBuilder text = new StringBuilder();
+			while (model instanceof com.simibubi.create.foundation.model.BakedModelWrapper<?>) {
+				text.append(model.getClass().getSimpleName()).append(" > ");
+				model = (net.minecraft.client.resources.model.BakedModel) original.get(model);
+			}
+			if (model == null)
+				return text + "NULL";
+			int quads = 0;
+			java.util.Set<String> sprites = new java.util.TreeSet<>();
+			for (int side = -1; side < 6; side++)
+				for (var quad : model.getQuads(state, side < 0 ? null : Direction.from3DDataValue(side), net.minecraft.util.RandomSource.create(42))) {
+					quads++;
+					sprites.add(quad.getSprite().contents().name().toString());
+				}
+			return text + model.getClass().getSimpleName() + " " + quads + " " + sprites;
+		}
+
+		private static void build(MinecraftServer server) {
+			ServerLevel level = server.overworld();
+			ServerPlayer player = server.getPlayerList().getPlayers().get(0);
+			player.setGameMode(GameType.CREATIVE);
+			player.getAbilities().flying = true;
+			player.onUpdateAbilities();
+			level.setDayTime(6000);
+			level.setWeatherParameters(100000, 0, false, false);
+			for (int x = -2; x <= 18; x++)
+				for (int y = -1; y <= 8; y++)
+					for (int z = -8; z <= 1; z++)
+						level.setBlockAndUpdate(ORIGIN.offset(x, y, z), (y == -1 ? Blocks.SMOOTH_STONE : Blocks.AIR).defaultBlockState());
+			String[] walls = { "andesite_casing", "brass_casing", "framed_glass", "copper_casing", "railway_casing", "horizontal_framed_glass", "shadow_steel_casing", "fluid_tank" };
+			for (int w = 0; w < walls.length; w++) {
+				BlockState state = BuiltInRegistries.BLOCK.get(Create.asResource(walls[w])).defaultBlockState();
+				for (int dx = 0; dx < 3; dx++)
+					for (int dy = 0; dy < 3; dy++)
+						level.setBlock(ORIGIN.offset(w % 4 * 4 + dx, w / 4 * 4 + dy, 0), state, 3);
+			}
+			net.minecraft.world.level.block.Block[] materials = { Blocks.GRASS_BLOCK, Blocks.OAK_PLANKS, Blocks.GLOWSTONE, AllBlocks.BRASS_CASING.get() };
+			for (int m = 0; m < materials.length; m++) {
+				BlockPos pos = ORIGIN.offset(m * 2, 0, -3);
+				level.setBlockAndUpdate(pos, (m % 2 == 0 ? AllBlocks.COPYCAT_STEP : AllBlocks.COPYCAT_PANEL).getDefaultState());
+				if (level.getBlockEntity(pos) instanceof CopycatBlockEntity be) {
+					be.setConsumedItem(new ItemStack(materials[m]));
+					be.setMaterial(materials[m].defaultBlockState());
+				}
+			}
+			for (int x = 9; x <= 13; x++) {
+				level.setBlockAndUpdate(ORIGIN.offset(x, 0, -3), AllBlocks.FLUID_PIPE.getDefaultState());
+				level.setBlockAndUpdate(ORIGIN.offset(x, 0, -5), AllBlocks.SHAFT.getDefaultState().setValue(BlockStateProperties.AXIS, Direction.Axis.X));
+			}
+			String[] items = { "wrench", "goggles", "potato_cannon", "extendo_grip", "wand_of_symmetry", "linked_controller", "sand_paper", "framed_glass", "crushing_wheel" };
+			for (int i = 0; i < items.length; i++)
+				player.getInventory().setItem(i, new ItemStack(BuiltInRegistries.ITEM.get(Create.asResource(items[i]))));
+			player.teleportTo(level, ORIGIN.getX() + 7.5, ORIGIN.getY() + 2.5, ORIGIN.getZ() - 8.5, 0, 8);
 		}
 	}
 

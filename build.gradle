@@ -187,6 +187,8 @@ dependencies {
         modLocalRuntime fileTree(dir: layout.buildDirectory.dir("nestedTomsLibs"), include: "*.jar")
             .builtBy(tasks.named("extractTomsLibs"))
     }
+    if (project.hasProperty("withMods")) // ./gradlew runClient -PwithMods=<jar>,<jar>,... — any other mod jars, e.g. ModernFix
+        project.property("withMods").toString().split(",").each { modLocalRuntime files(it) }
     if (project.hasProperty("withTrinkets")) { // ./gradlew runClient -PwithTrinkets — exercises compat/trinkets
         modLocalRuntime "maven.modrinth:trinkets:${project.trinkets_version}"
         modLocalRuntime "dev.onyxstudios.cardinal-components-api:cardinal-components-base:${project.cca_version}"
@@ -261,5 +263,17 @@ publishing {
         // Notice: This block does NOT have the same function as the block in the top level.
         // The repositories here will be used for publishing your artifact, not for
         // retrieving dependencies.
+    }
+}
+
+// ./gradlew prodClient -PprodMods=<dir with mod jars> [--args]: the release jar with real mod jars, outside the dev
+// environment (some mods' mixins only apply there). Runs in run-prod/.
+if (project.hasProperty("prodMods")) {
+    tasks.register("prodClient", net.fabricmc.loom.task.prod.ClientProductionRunTask) {
+        mods.from fileTree(dir: project.property("prodMods"), include: "*.jar")
+        runDir = file("run-prod")
+        useXVFB = false
+        jvmArgs.add "-Xmx1700m"
+        programArgs.addAll "--quickPlaySingleplayer", "New World (1)", "--width", "1280", "--height", "720"
     }
 }

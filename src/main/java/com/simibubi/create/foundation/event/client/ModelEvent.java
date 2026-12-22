@@ -8,9 +8,8 @@ import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.client.resources.model.ModelResourceLocation;
 
 /**
- * Model loading hooks. Fabric's model API (ModelLoadingPlugin) is callback-shaped rather than
- * map-shaped; Create's ModelSwapper is ported onto it directly (Phase 3), so this class only exists for
- * source compatibility and is not posted.
+ * Model loading hooks, for source compatibility with add-ons. Create's own ModelSwapper uses Fabric's ModelLoadingPlugin
+ * instead: with ModernFix's dynamic resources the map in {@link ModifyBakingResult} is mostly empty.
  */
 public abstract class ModelEvent extends Event {
 

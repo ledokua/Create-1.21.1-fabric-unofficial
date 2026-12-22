@@ -1,5 +1,12 @@
 # Changelog
 
+## 6.0.11-fabric.25
+
+- No crash with ModernFix's `mixin.perf.dynamic_resources` (models baked when first used). Create's connected textures,
+  copycats and custom rendered items were wrapped once all models were baked; with that option none are yet, so the
+  wrappers held nothing and crashed when drawn. Each model is now wrapped right after it is baked. No change without the
+  option. Also covers add-ons registering models through Create (Copycats+, Steam 'n' Rails). Client side.
+
 ## 6.0.11-fabric.24
 
 - Memory leak: every world in which a block entity was removed (a chest broken, a sign replaced, ...) stayed in memory

@@ -65,7 +65,8 @@ public final class ObjModel {
 		float[] diffuseColor = { 1, 1, 1, 1 }; // Kd
 	}
 
-	private static final Map<ResourceLocation, Geometry> CACHE = new HashMap<>();
+	/** Concurrent: with ModernFix's dynamic resources models are baked on any render thread, also during a reload. */
+	private static final Map<ResourceLocation, Geometry> CACHE = new java.util.concurrent.ConcurrentHashMap<>();
 
 	public static void clearCache() {
 		CACHE.clear();
