@@ -149,6 +149,11 @@ public final class DevScreenshotHarness {
 			ClientTickEvents.END_CLIENT_TICK.register(ModelsHarness::tick);
 			return;
 		}
+		if ("movingmodels".equals(mode)) {
+			Create.LOGGER.info("[harness] moving train and contraption harness armed");
+			ClientTickEvents.END_CLIENT_TICK.register(MovingModelsHarness::tick);
+			return;
+		}
 		if ("worldleak".equals(mode)) {
 			Create.LOGGER.info("[harness] world leak harness armed");
 			ClientTickEvents.END_CLIENT_TICK.register(WorldLeakHarness::tick);
@@ -1601,6 +1606,164 @@ public final class DevScreenshotHarness {
 			for (int i = 0; i < items.length; i++)
 				player.getInventory().setItem(i, new ItemStack(BuiltInRegistries.ITEM.get(Create.asResource(items[i]))));
 			player.teleportTo(level, ORIGIN.getX() + 7.5, ORIGIN.getY() + 2.5, ORIGIN.getZ() - 8.5, 0, 8);
+		}
+	}
+
+	/**
+	 * {@code CREATE_HARNESS=movingmodels}, {@code CREATE_HARNESS_TAG=<name>}: a train assembled at a station and a gantry
+	 * contraption, both carrying connected textures, a copycat and machines. Screenshots placed, moving, and moving after a
+	 * resource reload.
+	 */
+	private static final class MovingModelsHarness {
+		private static final BlockPos ORIGIN = BASE.offset(-40, 0, 200);
+		private static final int LENGTH = 40;
+		private static final String TAG = System.getenv().getOrDefault("CREATE_HARNESS_TAG", "default");
+		private static java.util.concurrent.CompletableFuture<Void> reload;
+
+		static void tick(Minecraft mc) {
+			if (done || mc.level == null || mc.player == null || mc.getSingleplayerServer() == null)
+				return;
+			mc.options.pauseOnLostFocus = false;
+			mc.options.hideGui = true;
+			if (reload != null && (!reload.isDone() || mc.getOverlay() != null))
+				return;
+			tick++;
+			MinecraftServer server = mc.getSingleplayerServer();
+			switch (tick) {
+				case 20 -> server.execute(() -> build(server));
+				case 90 -> screenshot(mc, "moving-" + TAG + "-1placed");
+				case 95 -> server.execute(() -> placeStation(server));
+				case 115 -> server.execute(() -> assemble(server));
+				case 130 -> server.execute(() -> look(server, 0));
+				case 150 -> { log(mc); screenshot(mc, "moving-" + TAG + "-2train"); server.execute(() -> look(server, 1)); }
+				case 170 -> { screenshot(mc, "moving-" + TAG + "-3gantry"); reload = mc.reloadResourcePacks(); }
+				case 171 -> server.execute(() -> look(server, 0));
+				case 200 -> { screenshot(mc, "moving-" + TAG + "-4train-reloaded"); server.execute(() -> look(server, 1)); }
+				case 220 -> screenshot(mc, "moving-" + TAG + "-5gantry-reloaded");
+				case 225 -> {
+					Create.LOGGER.info("[harness] done");
+					done = true;
+					mc.stop();
+				}
+				default -> {
+					if (tick > 100)
+						server.execute(() -> Create.RAILWAYS.trains.values().forEach(train -> train.speed = 0.02));
+				}
+			}
+		}
+
+		private static void set(ServerLevel level, int x, int y, int z, BlockState state) {
+			level.setBlockAndUpdate(ORIGIN.offset(x, y, z), state);
+		}
+
+		private static BlockState get(String id) {
+			return BuiltInRegistries.BLOCK.get(Create.asResource(id)).defaultBlockState();
+		}
+
+		private static void copycat(ServerLevel level, int x, int y, int z) {
+			set(level, x, y, z, AllBlocks.COPYCAT_STEP.getDefaultState());
+			if (level.getBlockEntity(ORIGIN.offset(x, y, z)) instanceof CopycatBlockEntity be) {
+				be.setConsumedItem(new ItemStack(Blocks.GRASS_BLOCK));
+				be.setMaterial(Blocks.GRASS_BLOCK.defaultBlockState());
+			}
+		}
+
+		private static void glue(ServerLevel level, int x1, int y1, int z1, int x2, int y2, int z2) {
+			level.addFreshEntity(new com.simibubi.create.content.contraptions.glue.SuperGlueEntity(level,
+				com.simibubi.create.content.contraptions.glue.SuperGlueEntity.span(ORIGIN.offset(x1, y1, z1), ORIGIN.offset(x2, y2, z2))));
+		}
+
+		private static void build(MinecraftServer server) {
+			ServerLevel level = server.overworld();
+			level.setDayTime(6000);
+			level.setWeatherParameters(100000, 0, false, false);
+			ServerPlayer player = server.getPlayerList().getPlayers().get(0);
+			player.setGameMode(GameType.SPECTATOR);
+			for (int x = -3; x <= LENGTH; x++)
+				for (int y = -1; y <= 7; y++)
+					for (int z = -4; z <= 14; z++)
+						level.setBlock(ORIGIN.offset(x, y, z), (y == -1 ? Blocks.SMOOTH_STONE : Blocks.AIR).defaultBlockState(), 2);
+			// train: tracks along x, station at x=2 facing its track, bogeys at x=3 and x=8
+			for (int x = 0; x < LENGTH - 2; x++)
+				set(level, x, 0, 0, AllBlocks.TRACK.getDefaultState().setValue(com.simibubi.create.content.trains.track.TrackBlock.SHAPE,
+					com.simibubi.create.content.trains.track.TrackShape.XO));
+			for (int x : new int[] { 3, 8 })
+				set(level, x, 1, 0, AllBlocks.SMALL_BOGEY.getDefaultState().setValue(BlockStateProperties.HORIZONTAL_AXIS, Direction.Axis.X));
+			for (int x = 2; x <= 9; x++)
+				for (int z = -1; z <= 1; z++)
+					set(level, x, 2, z, get("railway_casing"));
+			for (int x = 3; x <= 5; x++)
+				for (int y = 3; y <= 5; y++)
+					set(level, x, y, 0, get(x == 5 ? "brass_casing" : "framed_glass"));
+			set(level, 9, 3, 0, AllBlocks.TRAIN_CONTROLS.getDefaultState().setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.EAST));
+			set(level, 8, 3, 0, get("white_seat"));
+			copycat(level, 7, 3, 0);
+			set(level, 6, 3, 0, get("fluid_tank"));
+			set(level, 6, 4, 0, get("fluid_tank"));
+			glue(level, 2, 1, -1, 9, 5, 1);
+			// gantry along x at z=8
+			BlockState shaft = AllBlocks.GANTRY_SHAFT.getDefaultState().setValue(BlockStateProperties.FACING, Direction.EAST);
+			for (int x = 0; x < 24; x++)
+				set(level, x, 0, 8, shaft);
+			set(level, 12, 1, 8, AllBlocks.GANTRY_CARRIAGE.getDefaultState().setValue(BlockStateProperties.FACING, Direction.UP)
+				.setValue(com.simibubi.create.content.kinetics.base.DirectionalAxisKineticBlock.AXIS_ALONG_FIRST_COORDINATE, false));
+			for (int x = 10; x <= 14; x++)
+				for (int y = 2; y <= 3; y++)
+					set(level, x, y, 8, get(x < 12 ? "andesite_casing" : x == 12 ? "brass_casing" : "framed_glass"));
+			copycat(level, 10, 4, 8);
+			set(level, 11, 4, 8, AllBlocks.MECHANICAL_DRILL.getDefaultState().setValue(BlockStateProperties.FACING, Direction.UP));
+			set(level, 12, 4, 8, get("deployer").setValue(BlockStateProperties.FACING, Direction.UP));
+			set(level, 13, 4, 8, get("cogwheel"));
+			set(level, 14, 4, 8, Blocks.CHEST.defaultBlockState());
+			glue(level, 10, 2, 8, 14, 4, 8);
+			look(server, 2);
+		}
+
+		private static void placeStation(MinecraftServer server) {
+			ServerLevel level = server.overworld();
+			set(level, 2, 0, 2, AllBlocks.TRACK_STATION.getDefaultState());
+			if (level.getBlockEntity(ORIGIN.offset(2, 0, 2)) instanceof com.simibubi.create.content.trains.station.StationBlockEntity station) {
+				var tag = station.saveWithoutMetadata(level.registryAccess());
+				tag.put("TargetTrack", net.minecraft.nbt.NbtUtils.writeBlockPos(new BlockPos(0, 0, -2)));
+				tag.putBoolean("TargetDirection", true);
+				station.loadWithComponents(tag, level.registryAccess());
+				station.setChanged();
+			}
+			set(level, -1, 0, 8, AllBlocks.CREATIVE_MOTOR.getDefaultState().setValue(BlockStateProperties.FACING, Direction.EAST));
+		}
+
+		/** Some ticks after placeStation: the station has to tick once to register itself on the track graph. */
+		private static void assemble(MinecraftServer server) {
+			if (!(server.overworld().getBlockEntity(ORIGIN.offset(2, 0, 2)) instanceof com.simibubi.create.content.trains.station.StationBlockEntity station))
+				return;
+			boolean registered = station.getStation() != null;
+			boolean entered = station.enterAssemblyMode(null);
+			station.assemble(server.getPlayerList().getPlayers().get(0).getUUID());
+			Create.LOGGER.info("[harness] station registered {}, assembly mode {}, trains {}", registered, entered, Create.RAILWAYS.trains.size());
+			Create.RAILWAYS.trains.values().forEach(com.simibubi.create.content.trains.entity.Train::leaveStation);
+		}
+
+		/** 0: at the train, 1: at the gantry contraption, 2: overview */
+		private static void look(MinecraftServer server, int what) {
+			ServerLevel level = server.overworld();
+			ServerPlayer player = server.getPlayerList().getPlayers().get(0);
+			if (what == 2) {
+				player.teleportTo(level, ORIGIN.getX() + 7, ORIGIN.getY() + 6, ORIGIN.getZ() - 7, 0, 25);
+				return;
+			}
+			for (var e : level.getEntitiesOfClass(com.simibubi.create.content.contraptions.AbstractContraptionEntity.class, new net.minecraft.world.phys.AABB(ORIGIN).inflate(60)))
+				if ((e instanceof com.simibubi.create.content.trains.entity.CarriageContraptionEntity) == (what == 0)) {
+					var center = e.getBoundingBox().getCenter();
+					player.teleportTo(level, center.x, center.y - 0.6, center.z - 6.5, 0, 8);
+				}
+		}
+
+		private static void log(Minecraft mc) {
+			for (var e : mc.level.entitiesForRendering())
+				if (e instanceof com.simibubi.create.content.contraptions.AbstractContraptionEntity ce)
+					Create.LOGGER.info("[harness] client sees {} with {} blocks at {}", ce.getClass().getSimpleName(),
+						ce.getContraption() == null ? 0 : ce.getContraption().getBlocks().size(), ce.position());
+			Create.LOGGER.info("[harness] Flywheel backend {}", dev.engine_room.flywheel.api.backend.Backend.REGISTRY.getId(dev.engine_room.flywheel.api.backend.BackendManager.currentBackend()));
 		}
 	}
 
