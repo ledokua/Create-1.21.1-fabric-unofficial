@@ -20,10 +20,10 @@ import com.simibubi.create.foundation.blockEntity.behaviour.scrollValue.INamedIc
 import com.simibubi.create.foundation.blockEntity.behaviour.scrollValue.ScrollOptionBehaviour;
 import com.simibubi.create.foundation.gui.AllIcons;
 import com.simibubi.create.foundation.item.TooltipHelper;
+import com.simibubi.create.foundation.render.VisualUpdateHelper;
 import com.simibubi.create.foundation.utility.CreateLang;
 import com.simibubi.create.infrastructure.config.AllConfigs;
 
-import dev.engine_room.flywheel.lib.visualization.VisualizationHelper;
 import net.createmod.catnip.animation.LerpedFloat;
 import net.createmod.catnip.lang.Lang;
 import net.createmod.catnip.math.AngleHelper;
@@ -666,7 +666,7 @@ public class ArmBlockEntity extends KineticBlockEntity implements TransformableB
 
 	private static class Client {
 		private static void queueUpdate(BlockEntity be) {
-			VisualizationHelper.queueUpdate(be);
+			VisualUpdateHelper.queueUpdate(be);
 		}
 	}
 }

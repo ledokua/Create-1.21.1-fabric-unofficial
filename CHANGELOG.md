@@ -1,5 +1,10 @@
 # Changelog
 
+## 6.0.11-fabric.26
+
+- Fixed old client worlds staying in memory after seeing a contraption with kinetic blocks, funnels or mechanical arms.
+  Every contraption's render world was registered with Flywheel and never released, and it kept the client world alive.
+
 ## 6.0.11-fabric.25
 
 - No crash with ModernFix's `mixin.perf.dynamic_resources` (models baked when first used). Create's connected textures,

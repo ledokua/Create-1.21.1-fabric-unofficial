@@ -15,7 +15,6 @@ import com.simibubi.create.content.logistics.tunnel.BeltTunnelBlock.Shape;
 import com.simibubi.create.foundation.blockEntity.SmartBlockEntity;
 import com.simibubi.create.foundation.blockEntity.behaviour.BlockEntityBehaviour;
 
-import dev.engine_room.flywheel.lib.visualization.VisualizationHelper;
 import net.createmod.catnip.platform.CatnipServices;
 import net.createmod.catnip.data.Iterate;
 import net.createmod.catnip.animation.LerpedFloat;
@@ -35,6 +34,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import com.simibubi.create.foundation.render.VisualUpdateHelper;
 import com.simibubi.create.foundation.transfer.capability.Capabilities;
 import com.simibubi.create.foundation.transfer.capability.RegisterCapabilitiesEvent;
 import com.simibubi.create.foundation.transfer.item.IItemHandler;
@@ -130,7 +130,7 @@ public class BeltTunnelBlockEntity extends SmartBlockEntity {
 			sides.addAll(flaps.keySet());
 		super.read(compound, registries, clientPacket);
 		if (clientPacket)
-			CatnipServices.PLATFORM.executeOnClientOnly(() -> () -> VisualizationHelper.queueUpdate(this));
+			CatnipServices.PLATFORM.executeOnClientOnly(() -> () -> VisualUpdateHelper.queueUpdate(this));
 	}
 
 	private LerpedFloat createChasingFlap() {

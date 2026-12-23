@@ -14,7 +14,6 @@ import com.simibubi.create.foundation.blockEntity.SmartBlockEntity;
 import com.simibubi.create.foundation.blockEntity.behaviour.BlockEntityBehaviour;
 
 import dan200.computercraft.api.peripheral.PeripheralLookup;
-import dev.engine_room.flywheel.lib.visualization.VisualizationHelper;
 import net.createmod.catnip.animation.LerpedFloat;
 import net.createmod.catnip.animation.LerpedFloat.Chaser;
 import net.createmod.catnip.platform.CatnipServices;
@@ -28,6 +27,7 @@ import net.minecraft.world.level.block.state.BlockState;
 
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
+import com.simibubi.create.foundation.render.VisualUpdateHelper;
 import com.simibubi.create.foundation.transfer.capability.RegisterCapabilitiesEvent;
 
 public class StickerBlockEntity extends SmartBlockEntity {
@@ -92,7 +92,7 @@ public class StickerBlockEntity extends SmartBlockEntity {
 			CatnipServices.PLATFORM.executeOnClientOnly(() -> () -> playSound(false));
 		piston.chase(target, .4f, Chaser.LINEAR);
 
-		CatnipServices.PLATFORM.executeOnClientOnly(() -> () -> VisualizationHelper.queueUpdate(this));
+		CatnipServices.PLATFORM.executeOnClientOnly(() -> () -> VisualUpdateHelper.queueUpdate(this));
 	}
 
 	public boolean isAttachedToBlock() {

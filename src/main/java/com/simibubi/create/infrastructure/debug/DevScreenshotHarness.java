@@ -154,6 +154,11 @@ public final class DevScreenshotHarness {
 			ClientTickEvents.END_CLIENT_TICK.register(MovingModelsHarness::tick);
 			return;
 		}
+		if ("contraptionleak".equals(mode)) {
+			Create.LOGGER.info("[harness] contraption leak harness armed");
+			ClientTickEvents.END_CLIENT_TICK.register(ContraptionLeakHarness::tick);
+			return;
+		}
 		if ("worldleak".equals(mode)) {
 			Create.LOGGER.info("[harness] world leak harness armed");
 			ClientTickEvents.END_CLIENT_TICK.register(WorldLeakHarness::tick);
@@ -1888,6 +1893,7 @@ public final class DevScreenshotHarness {
 				if (levels.get(i).get() != null)
 					held.add(names.get(i));
 			Create.LOGGER.info("[harness] worldleak visited {}", names);
+			Create.LOGGER.info("[harness] worldleak Flywheel managers: {}", ContraptionLeakHarness.managers());
 			Create.LOGGER.info("[harness] worldleak still in memory on the title screen: {} of {}: {}", held.size(), names.size(), held);
 			// CREATE_HARNESS_DUMP=<file.hprof>: what still holds them (only live objects are written)
 			String dump = System.getenv("CREATE_HARNESS_DUMP");
@@ -1900,6 +1906,96 @@ public final class DevScreenshotHarness {
 			Create.LOGGER.info("[harness] done");
 			done = true;
 			mc.stop();
+		}
+	}
+
+	/**
+	 * {@code CREATE_HARNESS=contraptionleak}: a turning bearing contraption with kinetic blocks and a funnel, seen again
+	 * after each of three dimension changes, then the title screen. Logs which levels Flywheel keeps a visualization
+	 * manager for (only the current client level should have one) and, like worldleak, which levels are still in memory.
+	 */
+	private static final class ContraptionLeakHarness {
+		private static final BlockPos POS = new BlockPos(6000, 150, 6000);
+		private static net.minecraft.world.level.Level lastClient;
+		private static int step;
+		private static int wait = 40;
+
+		static void tick(Minecraft mc) {
+			if (done)
+				return;
+			mc.options.pauseOnLostFocus = false;
+			mc.options.hideGui = true;
+			mc.options.renderDistance().set(4);
+			if (mc.level != lastClient) {
+				lastClient = mc.level;
+				WorldLeakHarness.track(mc.level);
+			}
+			if (step < 9 && (mc.level == null || mc.player == null || mc.getSingleplayerServer() == null || mc.screen instanceof net.minecraft.client.gui.screens.ReceivingLevelScreen))
+				return;
+			if (--wait > 0)
+				return;
+			MinecraftServer server = mc.getSingleplayerServer();
+			int current = step++;
+			wait = 50;
+			switch (current) {
+				case 0 -> WorldLeakHarness.go(server, server.overworld(), POS);
+				case 1 -> server.execute(() -> build(server.overworld()));
+				case 2, 4, 6 -> {
+					seen(mc, "visit " + current / 2);
+					screenshot(mc, "contraptionleak-" + current / 2);
+					WorldLeakHarness.go(server, server.getLevel(net.minecraft.world.level.Level.NETHER), POS);
+				}
+				case 3, 5, 7 -> {
+					seen(mc, "away");
+					WorldLeakHarness.go(server, server.overworld(), POS);
+				}
+				case 8 -> {
+					seen(mc, "last visit");
+					WorldLeakHarness.leave(mc);
+				}
+				default -> WorldLeakHarness.report(mc);
+			}
+		}
+
+		private static void build(ServerLevel level) {
+			BlockPos bearing = POS.offset(0, 1, -2);
+			level.setBlockAndUpdate(bearing.below(), AllBlocks.CREATIVE_MOTOR.getDefaultState().setValue(BlockStateProperties.FACING, Direction.UP));
+			level.setBlockAndUpdate(bearing, AllBlocks.MECHANICAL_BEARING.getDefaultState().setValue(BlockStateProperties.FACING, Direction.UP));
+			BlockPos base = bearing.above();
+			for (int x = -1; x <= 1; x++)
+				level.setBlockAndUpdate(base.offset(x, 0, 0), AllBlocks.BRASS_CASING.getDefaultState());
+			level.setBlockAndUpdate(base.offset(-1, 1, 0), AllBlocks.COGWHEEL.getDefaultState());
+			level.setBlockAndUpdate(base.offset(0, 1, 0), AllBlocks.MECHANICAL_ARM.getDefaultState());
+			level.setBlockAndUpdate(base.offset(1, 1, 0), AllBlocks.ANDESITE_FUNNEL.getDefaultState().setValue(BlockStateProperties.FACING, Direction.UP));
+			level.addFreshEntity(new com.simibubi.create.content.contraptions.glue.SuperGlueEntity(level,
+				com.simibubi.create.content.contraptions.glue.SuperGlueEntity.span(base.offset(-1, 0, 0), base.offset(1, 1, 0))));
+			if (level.getBlockEntity(bearing) instanceof com.simibubi.create.content.contraptions.bearing.MechanicalBearingBlockEntity be)
+				be.assemble();
+		}
+
+		private static void seen(Minecraft mc, String what) {
+			java.util.List<String> contraptions = new java.util.ArrayList<>();
+			for (var e : mc.level.entitiesForRendering())
+				if (e instanceof com.simibubi.create.content.contraptions.AbstractContraptionEntity ce && ce.getContraption() != null)
+					contraptions.add(ce.getContraption().getBlocks().size() + " blocks");
+			Create.LOGGER.info("[harness] contraptionleak {}: in {}, sees contraptions {}, Flywheel managers {}", what,
+				mc.level.dimension().location().getPath(), contraptions, managers());
+		}
+
+		/** The levels in Flywheel's static VisualizationManagerImpl.MANAGERS, counted by class. */
+		static java.util.Map<String, Integer> managers() {
+			java.util.Map<String, Integer> counts = new java.util.TreeMap<>();
+			try {
+				var managers = Class.forName("dev.engine_room.flywheel.impl.visualization.VisualizationManagerImpl").getDeclaredField("MANAGERS");
+				managers.setAccessible(true);
+				var cache = dev.engine_room.flywheel.lib.util.LevelAttached.class.getDeclaredField("cache");
+				cache.setAccessible(true);
+				for (Object level : ((com.google.common.cache.Cache<?, ?>) cache.get(managers.get(null))).asMap().keySet())
+					counts.merge(level.getClass().getName().replaceAll(".*\\.", ""), 1, Integer::sum);
+			} catch (ReflectiveOperationException e) {
+				Create.LOGGER.error("[harness] cannot read Flywheel's managers", e);
+			}
+			return counts;
 		}
 	}
 
