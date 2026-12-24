@@ -76,7 +76,11 @@ public final class AuxiliaryLightManager {
 	}
 
 	public int getLightAt(BlockPos pos) {
+		return getLightAt(pos.asLong());
+	}
+
+	public int getLightAt(long pos) {
 		Long2IntMap lights = lights(false);
-		return lights == null ? 0 : lights.get(pos.asLong());
+		return lights == null ? 0 : lights.get(pos);
 	}
 }

@@ -32,6 +32,8 @@ public class CreateMixinPlugin implements IMixinConfigPlugin {
 			return Mods.EXTENDED_DRAWERS.isLoaded();
 		if (mixinClassName.startsWith("com.simibubi.create.foundation.mixin.compat.opac"))
 			return com.simibubi.create.compat.opac.OpacCreateSupport.enabled();
+		if (mixinClassName.startsWith("com.simibubi.create.foundation.mixin.compat.scalablelux"))
+			return Mods.SCALABLELUX.isLoaded();
 		return true;
 	}
 

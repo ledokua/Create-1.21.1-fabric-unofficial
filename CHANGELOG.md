@@ -1,5 +1,10 @@
 # Changelog
 
+## 6.0.11-fabric.30
+
+- Glowing copycats now also light up the world on servers with ScalableLux. It replaces the game's light engine, which skipped
+  the fix from fabric.28/29. Works for add-on copycats that store their light the same way.
+
 ## 6.0.11-fabric.29
 
 - Fixed the server hanging right after the start with fabric.28 when Tom's Storage is installed. Loading a chunk called

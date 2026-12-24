@@ -20,6 +20,8 @@
     "compat.opac.ToolboxDisposeAllPacketMixin",
     "compat.opac.ToolboxEquipPacketMixin",
     "compat.opac.TrainRelocationPacketMixin",
+    "compat.scalablelux.BlockStarLightEngineMixin",
+    "compat.scalablelux.StarLightEngineMixin",
     "ArmorTrimMixin",
     "BeehiveBlockMixin",
     "BlockEntityExtensionMixin",

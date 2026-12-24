@@ -1860,6 +1860,7 @@ public final class DevScreenshotHarness {
 		private static int step;
 		private static int wait = 40;
 		private static int reloadChecks;
+		private static int nearbyLight;
 
 		static void tick(Minecraft mc) {
 			if (done)
@@ -1882,7 +1883,16 @@ public final class DevScreenshotHarness {
 				case 0 -> { server.execute(() -> server.getAllLevels().forEach(WorldLeakHarness::track)); go(server, server.overworld(), POS); }
 				case 1 -> server.execute(() -> { remove(server.overworld()); place(server.overworld()); placeExtras(server.overworld()); });
 				case 2 -> { check(mc, "placed, glowstone", 15); server.execute(() -> material(server, Blocks.MAGMA_BLOCK)); }
-				case 3 -> { check(mc, "changed to magma", 3); server.execute(() -> material(server, Blocks.GLOWSTONE)); }
+				case 3 -> {
+					check(mc, List.of("changed to magma", "magma, bright light next to it", "magma, bright light gone").get(nearbyLight), nearbyLight == 1 ? 14 : 3);
+					if (nearbyLight++ < 2) { // a light going out nearby must not take the copycat's own light with it
+						var nearby = (nearbyLight == 1 ? Blocks.GLOWSTONE : Blocks.AIR).defaultBlockState();
+						server.execute(() -> { for (int i = 0; i < BLOCKS.size(); i++) server.overworld().setBlockAndUpdate(pos(i).west(), nearby); });
+						step--;
+						return;
+					}
+					server.execute(() -> material(server, Blocks.GLOWSTONE));
+				}
 				case 4 -> { check(mc, "changed back", 15); go(server, server.overworld(), POS.offset(2000, 0, 0)); wait = 120; }
 				case 5 -> {
 					Create.LOGGER.info("[harness] worldleak chunk loaded while away: {}", server.overworld().getChunkSource().hasChunk(POS.getX() >> 4, POS.getZ() >> 4));
