@@ -20,6 +20,7 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.core.component.DataComponentPatch;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtUtils;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Clearable;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.TrapDoorBlock;
@@ -69,6 +70,7 @@ public class CopycatBlockEntity extends SmartBlockEntity
 
 		material = blockState;
 		if (!level.isClientSide()) {
+			updateServerLight();
 			notifyUpdate();
 			return;
 		}
@@ -125,6 +127,16 @@ public class CopycatBlockEntity extends SmartBlockEntity
 		}
 	}
 
+	/**
+	 * Fabric port: upstream's server only publishes the light in {@link #onLoad()}, so the glow of a changed copycat
+	 * didn't count for mob spawning, crops etc. until its chunk was loaded again. Real levels only: a schematic's level
+	 * passes light checks on to the world it wraps.
+	 */
+	private void updateServerLight() {
+		if (level instanceof ServerLevel)
+			updateLight();
+	}
+
 	@Override
 	public void onLoad() {
 		super.onLoad();
@@ -146,6 +158,13 @@ public class CopycatBlockEntity extends SmartBlockEntity
 	public void transform(BlockEntity be, StructureTransform transform) {
 		material = transform.apply(material);
 		notifyUpdate();
+	}
+
+	/** Data read into a placed copycat: disassembled contraptions, schematics, commands. On chunk load there is no level yet. */
+	@Override
+	protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
+		super.loadAdditional(tag, registries);
+		updateServerLight();
 	}
 
 	@Override

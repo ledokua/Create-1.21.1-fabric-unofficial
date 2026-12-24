@@ -65,6 +65,16 @@ public final class AuxiliaryLightManager {
 		setLightAt(pos, 0);
 	}
 
+	/**
+	 * The chunk is unloading: drop the value without a light check. A check would put the light out in neighbouring chunks
+	 * that aren't saved yet; vanilla light sources don't do that either.
+	 */
+	public void forgetLightAt(BlockPos pos) {
+		Long2IntMap lights = lights(false);
+		if (lights != null)
+			lights.remove(pos.asLong());
+	}
+
 	public int getLightAt(BlockPos pos) {
 		Long2IntMap lights = lights(false);
 		return lights == null ? 0 : lights.get(pos.asLong());

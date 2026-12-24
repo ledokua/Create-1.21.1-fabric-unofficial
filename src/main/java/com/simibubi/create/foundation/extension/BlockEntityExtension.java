@@ -41,7 +41,11 @@ public interface BlockEntityExtension {
 		((net.minecraft.world.level.block.entity.BlockEntity) this).loadWithComponents(tag, registries);
 	}
 
-	/** Called once after the block entity's level is set and it is added to the level. Wired by mixin. */
+	/**
+	 * Called once after the block entity's level is set and it is added to the level: when placed, and when its chunk is
+	 * loaded. Wired by mixin. Unlike on NeoForge (next tick), this runs while the chunk is still loading, so don't query
+	 * chunks from here.
+	 */
 	default void onLoad() {}
 
 	/** Called when the chunk holding this block entity unloads. Wired by mixin. */

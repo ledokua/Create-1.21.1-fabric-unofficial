@@ -1945,7 +1945,7 @@ public final class DevScreenshotHarness {
 			var server = mc.getSingleplayerServer().overworld();
 			int[] v = { client.getAuxLightManager(POS).getLightAt(POS), client.getBrightness(net.minecraft.world.level.LightLayer.BLOCK, POS),
 				server.getAuxLightManager(POS).getLightAt(POS), server.getBrightness(net.minecraft.world.level.LightLayer.BLOCK, POS) };
-			boolean ok = v[0] == expected && v[1] == expected; // the server only publishes its light in onLoad
+			boolean ok = v[0] == expected && v[1] == expected && v[2] == expected && v[3] == expected;
 			Create.LOGGER.info("[harness] worldleak glow {}: {} expected {} got client stored/light {}/{} server {}/{}", what, ok ? "OK" : "WRONG", expected, v[0], v[1], v[2], v[3]);
 		}
 

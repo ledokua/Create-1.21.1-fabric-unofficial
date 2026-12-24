@@ -578,10 +578,11 @@ public class TestFabricPortFixes {
 		BlockPos abs = helper.absolutePos(pos);
 		Level level = helper.getLevel();
 		helper.setBlock(pos, AllBlocks.COPYCAT_PANEL.getDefaultState());
+		var saved = new java.util.concurrent.atomic.AtomicReference<CompoundTag>();
 		java.util.function.Consumer<net.minecraft.world.level.block.Block> material = block -> {
 			var be = (com.simibubi.create.content.decoration.copycat.CopycatBlockEntity) level.getBlockEntity(abs);
-			be.setMaterial(block.defaultBlockState()); // as upstream, only the client publishes its light here ...
-			be.onLoad(); // ... the server does it on load
+			be.setConsumedItem(new ItemStack(block)); // else reading the data back resets the material
+			be.setMaterial(block.defaultBlockState());
 		};
 		java.util.function.BiConsumer<Integer, String> expect = (light, what) -> {
 			int stored = level.getAuxLightManager(abs).getLightAt(abs);
@@ -594,13 +595,82 @@ public class TestFabricPortFixes {
 		helper.runAfterDelay(20, () -> { expect.accept(0, "stone"); material.accept(Blocks.MAGMA_BLOCK); });
 		helper.runAfterDelay(30, () -> { expect.accept(3, "magma"); material.accept(Blocks.GLOWSTONE); });
 		helper.runAfterDelay(40, () -> { expect.accept(15, "glowstone again"); helper.setBlock(pos, Blocks.AIR); });
+		// data read into a placed copycat, as when a contraption is disassembled or a schematic is printed
+		helper.runAfterDelay(35, () -> saved.set(level.getBlockEntity(abs).saveWithFullMetadata(level.registryAccess())));
 		helper.runAfterDelay(50, () -> {
 			expect.accept(0, "removed");
+			helper.setBlock(pos, AllBlocks.COPYCAT_PANEL.getDefaultState());
+			level.getBlockEntity(abs).loadWithComponents(saved.get(), level.registryAccess());
+		});
+		helper.runAfterDelay(60, () -> { expect.accept(15, "read from data"); helper.setBlock(pos, Blocks.AIR); });
+		helper.runAfterDelay(70, () -> {
+			expect.accept(0, "removed again");
 			var none = net.minecraft.world.level.EmptyBlockGetter.INSTANCE.getAuxLightManager(abs);
 			none.setLightAt(abs, 15);
 			helper.assertTrue(none.getLightAt(abs) == 0, "a getter without a level stored a light");
 			helper.succeed();
 		});
+	}
+
+	/**
+	 * A glowing copycat still lights its surroundings on the server after its chunk was unloaded and read from disk, also in
+	 * the neighbouring chunk (unloaded about the same time). While it is unloaded, the level keeps no entry for it.
+	 */
+	@GameTest(template = "empty", timeoutTicks = 1200)
+	public static void copycatGlowSurvivesChunkReload(CreateGameTestHelper helper) {
+		copycatGlowAfterReload(helper, 3200, false);
+	}
+
+	/** Copycats saved without their light (every one saved before fabric.28) get it when their chunk is loaded. */
+	@GameTest(template = "empty", timeoutTicks = 1200)
+	public static void copycatSavedDarkGlowsAfterReload(CreateGameTestHelper helper) {
+		copycatGlowAfterReload(helper, 6400, true);
+	}
+
+	private static void copycatGlowAfterReload(CreateGameTestHelper helper, int distance, boolean savedDark) {
+		net.minecraft.server.level.ServerLevel level = helper.getLevel();
+		// far from the other tests; the copycat is at the east edge of its chunk, "beside" is in the next one
+		var chunk = new net.minecraft.world.level.ChunkPos(helper.absolutePos(BlockPos.ZERO).offset(distance, 0, distance));
+		BlockPos pos = new BlockPos(chunk.getMaxBlockX(), 100, chunk.getMinBlockZ() + 8);
+		BlockPos beside = pos.east();
+		java.util.function.Function<BlockPos, Integer> light = at -> level.getBrightness(net.minecraft.world.level.LightLayer.BLOCK, at);
+		level.setChunkForced(chunk.x, chunk.z, true);
+		level.setBlockAndUpdate(pos, AllBlocks.COPYCAT_PANEL.getDefaultState());
+		var be = (com.simibubi.create.content.decoration.copycat.CopycatBlockEntity) level.getBlockEntity(pos);
+		be.setConsumedItem(new ItemStack(Blocks.GLOWSTONE));
+		be.setMaterial(Blocks.GLOWSTONE.defaultBlockState());
+		helper.startSequence()
+			.thenWaitUntil(() -> helper.assertTrue(light.apply(pos) == 15 && light.apply(beside) == 14, "placed: " + light.apply(pos) + "/" + light.apply(beside)))
+			.thenExecute(() -> {
+				if (savedDark)
+					level.getAuxLightManager(pos).removeLightAt(pos);
+			})
+			.thenWaitUntil(() -> helper.assertTrue(!savedDark || light.apply(pos) == 0 && light.apply(beside) == 0, "still lit"))
+			.thenExecute(() -> level.setChunkForced(chunk.x, chunk.z, false))
+			.thenWaitUntil(() -> helper.assertTrue(be.isRemoved() && level.getChunkSource().getChunkNow(chunk.x, chunk.z) == null, "chunk still loaded"))
+			.thenIdle(5)
+			.thenExecute(() -> {
+				helper.assertTrue(level.getAuxLightManager(pos).getLightAt(pos) == 0, "light of an unloaded copycat is still stored");
+				level.setChunkForced(chunk.x, chunk.z, true);
+			})
+			.thenIdle(20)
+			.thenExecute(() -> {
+				helper.assertTrue(level.getBlockEntity(pos) != be, "the chunk was not loaded again");
+				int stored = level.getAuxLightManager(pos).getLightAt(pos);
+				helper.assertTrue(stored == 15 && light.apply(pos) == 15 && light.apply(beside) == 14,
+					"after reload: stored " + stored + ", light " + light.apply(pos) + "/" + light.apply(beside));
+				// saved light alone would also pass the check above; the light engine asks for the emission when something changes
+				level.setBlockAndUpdate(pos.west(), Blocks.GLOWSTONE.defaultBlockState());
+			})
+			.thenIdle(5)
+			.thenExecute(() -> level.setBlockAndUpdate(pos.west(), Blocks.AIR.defaultBlockState()))
+			.thenIdle(5)
+			.thenExecute(() -> {
+				helper.assertTrue(light.apply(pos) == 15 && light.apply(beside) == 14, "after a light update: " + light.apply(pos) + "/" + light.apply(beside));
+				level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState());
+				level.setChunkForced(chunk.x, chunk.z, false);
+			})
+			.thenSucceed();
 	}
 
 	/**

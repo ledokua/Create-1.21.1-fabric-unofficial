@@ -1,5 +1,12 @@
 # Changelog
 
+## 6.0.11-fabric.28
+
+- Glowing copycats (glowstone, sea lanterns, ...) now light up the world on the server too, not only on players' screens.
+  The server never counted their light, so mobs could spawn next to them and crops didn't grow by it. It is now updated
+  when the material changes, when a contraption or schematic places one, and when its chunk is loaded; copycats already in
+  the world get their light the next time their chunk loads. Server side.
+
 ## 6.0.11-fabric.27
 
 - Fixed an error on the client ("this.movementAxis" is null) when coming back to a moving gantry. An entity's extra spawn
