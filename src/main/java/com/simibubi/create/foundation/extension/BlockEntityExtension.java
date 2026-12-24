@@ -42,9 +42,8 @@ public interface BlockEntityExtension {
 	}
 
 	/**
-	 * Called once after the block entity's level is set and it is added to the level: when placed, and when its chunk is
-	 * loaded. Wired by mixin. Unlike on NeoForge (next tick), this runs while the chunk is still loading, so don't query
-	 * chunks from here.
+	 * Called after the block entity's level is set and it is added to the level. Wired by mixin. When a chunk is loaded on
+	 * the server, only Create's kind of block entity ({@code SmartBlockEntity}) gets it, on the next tick.
 	 */
 	default void onLoad() {}
 

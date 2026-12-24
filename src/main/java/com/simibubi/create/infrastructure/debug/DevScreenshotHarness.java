@@ -1849,6 +1849,11 @@ public final class DevScreenshotHarness {
 	 */
 	private static final class WorldLeakHarness {
 		private static final BlockPos POS = new BlockPos(5000, 150, 5000);
+		/** Copycats to check, 20 blocks apart: {@code CREATE_HARNESS_BLOCK=<id>,<id>,...} (e.g. Copycats+ ones), default Create's panel. */
+		private static final java.util.List<net.minecraft.world.level.block.Block> BLOCKS = java.util.Arrays
+			.stream(System.getenv().getOrDefault("CREATE_HARNESS_BLOCK", "create:copycat_panel").split(","))
+			.map(id -> net.minecraft.core.registries.BuiltInRegistries.BLOCK.getOptional(net.minecraft.resources.ResourceLocation.parse(id)).orElseThrow())
+			.toList();
 		private static final java.util.List<java.lang.ref.WeakReference<net.minecraft.world.level.Level>> levels = new java.util.ArrayList<>();
 		private static final java.util.List<String> names = new java.util.ArrayList<>();
 		private static net.minecraft.world.level.Level lastClient;
@@ -1875,7 +1880,7 @@ public final class DevScreenshotHarness {
 			wait = 40;
 			switch (current) {
 				case 0 -> { server.execute(() -> server.getAllLevels().forEach(WorldLeakHarness::track)); go(server, server.overworld(), POS); }
-				case 1 -> server.execute(() -> { place(server.overworld()); material(server, Blocks.GLOWSTONE); });
+				case 1 -> server.execute(() -> { remove(server.overworld()); place(server.overworld()); placeExtras(server.overworld()); });
 				case 2 -> { check(mc, "placed, glowstone", 15); server.execute(() -> material(server, Blocks.MAGMA_BLOCK)); }
 				case 3 -> { check(mc, "changed to magma", 3); server.execute(() -> material(server, Blocks.GLOWSTONE)); }
 				case 4 -> { check(mc, "changed back", 15); go(server, server.overworld(), POS.offset(2000, 0, 0)); wait = 120; }
@@ -1894,7 +1899,7 @@ public final class DevScreenshotHarness {
 				case 7 -> { server.execute(() -> chest(server.getLevel(net.minecraft.world.level.Level.NETHER))); go(server, server.overworld(), POS); wait = 60; }
 				case 8 -> { check(mc, "after dimension change", 15); server.execute(() -> chest(server.overworld())); leave(mc); }
 				case 9 -> mc.createWorldOpenFlows().openWorld("New World (1)", () -> {});
-				case 10 -> { check(mc, "after rejoin", 15); server.execute(() -> { server.getAllLevels().forEach(WorldLeakHarness::track); chest(server.overworld()); server.overworld().setBlockAndUpdate(POS, Blocks.AIR.defaultBlockState()); }); }
+				case 10 -> { check(mc, "after rejoin", 15); server.execute(() -> { server.getAllLevels().forEach(WorldLeakHarness::track); chest(server.overworld()); remove(server.overworld()); }); }
 				case 11 -> { check(mc, "removed", 0); leave(mc); }
 				default -> report(mc);
 			}
@@ -1915,16 +1920,53 @@ public final class DevScreenshotHarness {
 			});
 		}
 
-		private static void place(ServerLevel level) {
-			level.setBlockAndUpdate(POS, Blocks.AIR.defaultBlockState());
-			level.setBlockAndUpdate(POS, AllBlocks.COPYCAT_PANEL.getDefaultState());
+		private static BlockPos pos(int i) {
+			return POS.offset(0, 0, 20 * i);
 		}
 
-		private static void material(MinecraftServer server, net.minecraft.world.level.block.Block block) {
-			if (server.overworld().getBlockEntity(POS) instanceof CopycatBlockEntity be) {
-				be.setConsumedItem(new ItemStack(block));
-				be.setMaterial(block.defaultBlockState());
+		/** {@code CREATE_HARNESS_EXTRA=<id>,...}: blocks of other mods in the same chunk, to see that loading it still works. */
+		private static void placeExtras(ServerLevel level) {
+			String extras = System.getenv("CREATE_HARNESS_EXTRA");
+			if (extras == null)
+				return;
+			String[] ids = extras.split(",");
+			for (int i = 0; i < ids.length; i++) {
+				var block = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getOptional(net.minecraft.resources.ResourceLocation.parse(ids[i])).orElseThrow();
+				BlockPos at = POS.offset(0, 4 + 2 * i, 0);
+				level.setBlockAndUpdate(at, block.defaultBlockState());
+				Create.LOGGER.info("[harness] worldleak extra {} at {}: {}", ids[i], at, level.getBlockEntity(at));
 			}
+		}
+
+		/** Glowstone copycats, their data read into the placed block as when a contraption is disassembled. */
+		private static void place(ServerLevel level) {
+			for (int i = 0; i < BLOCKS.size(); i++)
+				level.setBlockAndUpdate(pos(i), BLOCKS.get(i).defaultBlockState());
+			material(level.getServer(), Blocks.GLOWSTONE);
+			for (int i = 0; i < BLOCKS.size(); i++) {
+				var data = level.getBlockEntity(pos(i)).saveWithFullMetadata(level.registryAccess());
+				level.setBlockAndUpdate(pos(i), Blocks.AIR.defaultBlockState());
+				level.setBlockAndUpdate(pos(i), BLOCKS.get(i).defaultBlockState());
+				level.getBlockEntity(pos(i)).loadWithComponents(data, level.registryAccess());
+			}
+		}
+
+		/** By name: Copycats+ block entities aren't CopycatBlockEntity, but have the same methods. */
+		private static void material(MinecraftServer server, net.minecraft.world.level.block.Block block) {
+			for (int i = 0; i < BLOCKS.size(); i++) {
+				var be = server.overworld().getBlockEntity(pos(i));
+				try {
+					be.getClass().getMethod("setConsumedItem", ItemStack.class).invoke(be, new ItemStack(block));
+					be.getClass().getMethod("setMaterial", net.minecraft.world.level.block.state.BlockState.class).invoke(be, block.defaultBlockState());
+				} catch (ReflectiveOperationException e) {
+					throw new IllegalStateException(e);
+				}
+			}
+		}
+
+		private static void remove(ServerLevel level) {
+			for (int i = 0; i < BLOCKS.size(); i++)
+				level.setBlockAndUpdate(pos(i), Blocks.AIR.defaultBlockState());
 		}
 
 		/** Places and removes a chest: any removed block entity used to register the level. */
@@ -1943,10 +1985,14 @@ public final class DevScreenshotHarness {
 		private static void check(Minecraft mc, String what, int expected) {
 			var client = mc.level;
 			var server = mc.getSingleplayerServer().overworld();
-			int[] v = { client.getAuxLightManager(POS).getLightAt(POS), client.getBrightness(net.minecraft.world.level.LightLayer.BLOCK, POS),
-				server.getAuxLightManager(POS).getLightAt(POS), server.getBrightness(net.minecraft.world.level.LightLayer.BLOCK, POS) };
-			boolean ok = v[0] == expected && v[1] == expected && v[2] == expected && v[3] == expected;
-			Create.LOGGER.info("[harness] worldleak glow {}: {} expected {} got client stored/light {}/{} server {}/{}", what, ok ? "OK" : "WRONG", expected, v[0], v[1], v[2], v[3]);
+			for (int i = 0; i < BLOCKS.size(); i++) {
+				BlockPos pos = pos(i);
+				int[] v = { client.getAuxLightManager(pos).getLightAt(pos), client.getBrightness(net.minecraft.world.level.LightLayer.BLOCK, pos),
+					server.getAuxLightManager(pos).getLightAt(pos), server.getBrightness(net.minecraft.world.level.LightLayer.BLOCK, pos) };
+				boolean ok = v[1] == expected && v[3] == expected; // Copycats+ stores nothing on the client
+				Create.LOGGER.info("[harness] worldleak glow {} {}: {} expected {} got client stored/light {}/{} server {}/{}",
+					net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(BLOCKS.get(i)), what, ok ? "OK" : "WRONG", expected, v[0], v[1], v[2], v[3]);
+			}
 		}
 
 		private static void leave(Minecraft mc) {

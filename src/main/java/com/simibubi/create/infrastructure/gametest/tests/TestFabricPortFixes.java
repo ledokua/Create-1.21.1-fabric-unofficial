@@ -621,7 +621,7 @@ public class TestFabricPortFixes {
 		copycatGlowAfterReload(helper, 3200, false);
 	}
 
-	/** Copycats saved without their light (every one saved before fabric.28) get it when their chunk is loaded. */
+	/** Copycats saved without their light (every one saved before fabric.29) get it when their chunk is loaded. */
 	@GameTest(template = "empty", timeoutTicks = 1200)
 	public static void copycatSavedDarkGlowsAfterReload(CreateGameTestHelper helper) {
 		copycatGlowAfterReload(helper, 6400, true);
@@ -671,6 +671,41 @@ public class TestFabricPortFixes {
 				level.setChunkForced(chunk.x, chunk.z, false);
 			})
 			.thenSucceed();
+	}
+
+	/**
+	 * Loading a chunk calls onLoad on Create's block entities only, and not before the next tick. Tom's Storage has its own
+	 * onLoad that asks for blocks in the same chunk; calling it while the chunk was loading hung the server (fabric.28).
+	 */
+	@GameTest(template = "empty", timeoutTicks = 60)
+	public static void chunkLoadCallsOnlyOwnOnLoadLater(CreateGameTestHelper helper) {
+		Level level = helper.getLevel();
+		BlockPos foreignPos = helper.absolutePos(new BlockPos(1, 2, 1));
+		BlockPos ownPos = helper.absolutePos(new BlockPos(3, 2, 3));
+		level.setBlockAndUpdate(foreignPos, Blocks.BARREL.defaultBlockState());
+		level.setBlockAndUpdate(ownPos, AllBlocks.COPYCAT_PANEL.getDefaultState());
+		int[] calls = new int[2];
+		level.setBlockEntity(new net.minecraft.world.level.block.entity.BarrelBlockEntity(foreignPos, level.getBlockState(foreignPos)) {
+			@Override
+			public void onLoad() {
+				calls[0]++;
+			}
+		});
+		level.setBlockEntity(new com.simibubi.create.content.decoration.copycat.CopycatBlockEntity(AllBlockEntityTypes.COPYCAT.get(), ownPos, level.getBlockState(ownPos)) {
+			@Override
+			public void onLoad() {
+				calls[1]++;
+			}
+		});
+		int foreign = calls[0], own = calls[1];
+		var chunks = new java.util.HashSet<>(List.of(level.getChunkAt(foreignPos), level.getChunkAt(ownPos)));
+		chunks.forEach(net.minecraft.world.level.chunk.LevelChunk::registerAllBlockEntitiesAfterLevelLoad);
+		helper.assertTrue(calls[0] == foreign && calls[1] == own, "onLoad called while the chunk is loading");
+		helper.runAfterDelay(5, () -> {
+			helper.assertTrue(calls[0] == foreign, "onLoad of another mod's block entity called");
+			helper.assertTrue(calls[1] == own + 1, "own onLoad called " + (calls[1] - own) + " times, expected once");
+			helper.succeed();
+		});
 	}
 
 	/**

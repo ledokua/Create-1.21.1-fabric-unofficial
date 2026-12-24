@@ -1,5 +1,12 @@
 # Changelog
 
+## 6.0.11-fabric.29
+
+- Fixed the server hanging right after the start with fabric.28 when Tom's Storage is installed. Loading a chunk called
+  `onLoad` on every block entity while the chunk was still loading; Tom's Storage has a method of that name which asks for
+  a block in that chunk, so the server waited for itself. Now only Create's own kind of block entity (add-ons included)
+  is called, on the next tick. Don't use fabric.28.
+
 ## 6.0.11-fabric.28
 
 - Glowing copycats (glowstone, sea lanterns, ...) now light up the world on the server too, not only on players' screens.
