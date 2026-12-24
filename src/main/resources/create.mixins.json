@@ -146,6 +146,7 @@
     "client.BlockDestructionProgressMixin",
     "client.BlockEntityDataPacketMixin",
     "client.BlockModelGeometryMixin",
+    "client.BundledSpawnDataMixin",
     "client.CameraMixin",
     "client.ClientCommandsMixin",
     "client.ConflictSafeKeyMappingMixin",

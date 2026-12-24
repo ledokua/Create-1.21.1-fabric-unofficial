@@ -110,6 +110,11 @@ public final class DevScreenshotHarness {
 			ClientTickEvents.END_CLIENT_TICK.register(GantryRenderHarness::tick);
 			return;
 		}
+		if ("spawnorder".equals(mode)) {
+			Create.LOGGER.info("[harness] spawn data order harness armed");
+			ClientTickEvents.END_CLIENT_TICK.register(SpawnOrderHarness::tick);
+			return;
+		}
 		if ("ponder".equals(mode)) {
 			Create.LOGGER.info("[harness] ponder scene harness armed");
 			ClientTickEvents.END_CLIENT_TICK.register(mc -> {
@@ -1024,6 +1029,71 @@ public final class DevScreenshotHarness {
 				return String.valueOf(cullable.getMethod("isCulled").invoke(e));
 			} catch (ReflectiveOperationException ex) {
 				return "no EntityCulling";
+			}
+		}
+	}
+
+	/**
+	 * {@code CREATE_HARNESS=spawnorder}: re-sends a moving gantry contraption ten times while the client thread is busy,
+	 * directly followed by a gantry update and a seat mapping. Both must find the contraption loaded; before
+	 * 6.0.11-fabric.27 they were handled first and failed ("Error executing task on Client").
+	 */
+	private static final class SpawnOrderHarness {
+		private static final int ROUNDS = 10;
+		private static int round;
+		private static int loaded;
+
+		static void tick(Minecraft mc) {
+			if (done || mc.level == null || mc.player == null || mc.getSingleplayerServer() == null)
+				return;
+			mc.options.pauseOnLostFocus = false;
+			tick++;
+			MinecraftServer server = mc.getSingleplayerServer();
+			if (tick == 30)
+				server.execute(() -> GantryRenderHarness.build(server));
+			if (tick == 60)
+				server.execute(() -> server.overworld().setBlockAndUpdate(GantryRenderHarness.ORIGIN.north(),
+					AllBlocks.CREATIVE_MOTOR.getDefaultState().setValue(BlockStateProperties.FACING, Direction.SOUTH)));
+			if (tick < 100 || tick % 10 != 0)
+				return;
+			if (round > 0 && clientGantry(mc) instanceof com.simibubi.create.content.contraptions.AbstractContraptionEntity ce && ce.getContraption() != null)
+				loaded++;
+			if (round++ < ROUNDS) {
+				server.execute(() -> resend(server));
+				try {
+					Thread.sleep(150);
+				} catch (InterruptedException e) {
+					Thread.currentThread().interrupt();
+				}
+				return;
+			}
+			GantryRenderHarness.logClient(mc);
+			screenshot(mc, "spawnorder");
+			Create.LOGGER.info("[harness] spawnorder: contraption loaded after {} of {} re-sends", loaded, ROUNDS);
+			Create.LOGGER.info("[harness] done");
+			done = true;
+			mc.stop();
+		}
+
+		private static net.minecraft.world.entity.Entity clientGantry(Minecraft mc) {
+			for (var e : mc.level.entitiesForRendering())
+				if (e instanceof com.simibubi.create.content.contraptions.gantry.GantryContraptionEntity)
+					return e;
+			return null;
+		}
+
+		private static void resend(MinecraftServer server) {
+			ServerLevel level = server.overworld();
+			ServerPlayer player = server.getPlayerList().getPlayers().get(0);
+			for (var gantry : level.getEntitiesOfClass(com.simibubi.create.content.contraptions.gantry.GantryContraptionEntity.class,
+				new net.minecraft.world.phys.AABB(GantryRenderHarness.ORIGIN).inflate(40))) {
+				var tracker = new net.minecraft.server.level.ServerEntity(level, gantry, 1, false, p -> {});
+				tracker.removePairing(player);
+				tracker.addPairing(player);
+				gantry.sendPacket();
+				net.createmod.catnip.platform.CatnipServices.NETWORK.sendToClient(player,
+					new com.simibubi.create.content.contraptions.sync.ContraptionSeatMappingPacket(gantry.getId(), java.util.Map.of()));
+				Create.LOGGER.info("[harness] spawnorder re-sent gantry {}", gantry.getId());
 			}
 		}
 	}

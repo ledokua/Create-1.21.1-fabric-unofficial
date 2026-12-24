@@ -1,5 +1,11 @@
 # Changelog
 
+## 6.0.11-fabric.27
+
+- Fixed an error on the client ("this.movementAxis" is null) when coming back to a moving gantry. An entity's extra spawn
+  data could be applied after updates that arrived later; it is now applied together with the entity, as on NeoForge.
+  This also covers other contraptions, whose seat, storage and control updates could be lost the same way.
+
 ## 6.0.11-fabric.26
 
 - Fixed old client worlds staying in memory after seeing a contraption with kinetic blocks, funnels or mechanical arms.

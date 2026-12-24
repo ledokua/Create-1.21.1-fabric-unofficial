@@ -43,10 +43,20 @@ public record ComplexSpawnPayload(int entityId, byte[] data) implements CustomPa
 		PayloadTypeRegistry.playS2C().register(TYPE, CODEC);
 	}
 
-	/** Client init: apply incoming payloads to the (already spawned) entity. */
+	/** Client init: apply payloads that did not arrive in a bundle to the (already spawned) entity. */
 	@Environment(EnvType.CLIENT)
 	public static void registerClientReceiver() {
 		ClientPlayNetworking.registerGlobalReceiver(TYPE, (payload, context) -> payload.handleClient(context.client()));
+	}
+
+	/** On the client thread, inside the spawn bundle (BundledSpawnDataMixin). An exception here would disconnect the player. */
+	@Environment(EnvType.CLIENT)
+	public void handleInBundle() {
+		try {
+			handleClient(Minecraft.getInstance());
+		} catch (Exception e) {
+			Create.LOGGER.error("Could not read the spawn data of entity {}", entityId, e);
+		}
 	}
 
 	@Environment(EnvType.CLIENT)
