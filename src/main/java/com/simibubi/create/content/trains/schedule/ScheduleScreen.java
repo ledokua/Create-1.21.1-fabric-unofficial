@@ -894,9 +894,12 @@ public class ScheduleScreen extends AbstractSimiContainerScreen<ScheduleMenu> {
 		if (editingCondition == null && editingDestination == null)
 			return super.keyPressed(pKeyCode, pScanCode, pModifiers);
 		InputConstants.Key mouseKey = InputConstants.getKey(pKeyCode, pScanCode);
+		// [Fabric port] Escape ends the edit like the confirm button, as in StockKeeperCategoryScreen: it did nothing, or
+		// closed the whole schedule and lost the edit while a text field was focused
+		boolean hitEscape = pKeyCode == InputConstants.KEY_ESCAPE;
 		boolean hitEnter = getFocused() instanceof EditBox && (pKeyCode == 257 || pKeyCode == 335);
 		boolean hitE = getFocused() == null || minecraft.options.keyInventory.isActiveAndMatches(mouseKey);
-		if (hitEnter) {
+		if (hitEnter || hitEscape) {
 			onEditorClose.accept(true);
 			stopEditing();
 			return true;

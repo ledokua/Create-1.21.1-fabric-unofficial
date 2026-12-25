@@ -1,5 +1,10 @@
 # Changelog
 
+## 6.0.11-fabric.31
+
+- Train schedule: Escape now closes the instruction or condition you are editing and keeps it, like the confirm button. Before,
+  it did nothing, or closed the whole schedule without the edit while a text field was active.
+
 ## 6.0.11-fabric.30
 
 - Glowing copycats now also light up the world on servers with ScalableLux. It replaces the game's light engine, which skipped

@@ -169,6 +169,10 @@ public final class DevScreenshotHarness {
 			ClientTickEvents.END_CLIENT_TICK.register(WorldLeakHarness::tick);
 			return;
 		}
+		if ("scheduleesc".equals(mode)) {
+			ClientTickEvents.END_CLIENT_TICK.register(ScheduleEscapeHarness::tick);
+			return;
+		}
 		if ("usekey".equals(mode)) {
 			Create.LOGGER.info("[harness] use key repeat harness armed");
 			ClientTickEvents.END_CLIENT_TICK.register(UseKeyHarness::tick);
@@ -2166,6 +2170,89 @@ public final class DevScreenshotHarness {
 				done = true;
 				mc.stop();
 			}
+		}
+	}
+
+	/**
+	 * {@code CREATE_HARNESS=scheduleesc}: in a train schedule, Escape while a new entry is edited (no field focused), while its
+	 * station name is typed, and while nothing is edited. The first two must keep the schedule open and the edit.
+	 */
+	private static final class ScheduleEscapeHarness {
+		private static int wait = 60;
+		private static int step;
+
+		static void tick(Minecraft mc) {
+			if (done || mc.level == null || mc.player == null || mc.getSingleplayerServer() == null)
+				return;
+			mc.options.pauseOnLostFocus = false;
+			if (--wait > 0)
+				return;
+			wait = 15;
+			var screen = mc.screen instanceof com.simibubi.create.content.trains.schedule.ScheduleScreen s ? s : null;
+			switch (step++) {
+				case 0 -> {
+					MinecraftServer server = mc.getSingleplayerServer();
+					server.execute(() -> {
+						ServerPlayer player = server.getPlayerList().getPlayers().get(0);
+						player.setGameMode(GameType.CREATIVE);
+						ItemStack stack = AllItems.SCHEDULE.asStack();
+						player.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, stack);
+						stack.use(player.level(), player, net.minecraft.world.InteractionHand.MAIN_HAND);
+					});
+				}
+				case 1 -> { log("opened", screen, screen != null && !editing(screen) && entries(screen).isEmpty()); click(screen, 48, 31); }
+				case 2 -> { log("adding an entry", screen, screen != null && editing(screen)); screen.setFocused(null); escape(mc); }
+				case 3 -> { log("Escape, no field focused", screen, screen != null && !editing(screen) && entries(screen).size() == 1); click(screen, 65, 35); }
+				case 4 -> {
+					click(screen, 100, 97);
+					for (char c : "Kyiv".toCharArray())
+						screen.charTyped(c, 0);
+					log("typing a station name", screen, editing(screen) && screen.getFocused() != null);
+					escape(mc);
+				}
+				case 5 -> {
+					log("Escape while typing", screen, screen != null && !editing(screen) && entries(screen).size() == 1
+						&& entries(screen).get(0).instruction.getData().toString().contains("Kyiv"));
+					escape(mc);
+				}
+				default -> {
+					log("Escape, nothing edited", screen, mc.screen == null);
+					Create.LOGGER.info("[harness] done");
+					done = true;
+					mc.stop();
+				}
+			}
+		}
+
+		private static void log(String what, com.simibubi.create.content.trains.schedule.ScheduleScreen screen, boolean ok) {
+			Create.LOGGER.info("[harness] scheduleesc {}: {} (schedule open {}, editing {}, entries {})", what, ok ? "OK" : "WRONG", screen != null,
+				screen != null && editing(screen), screen == null ? "-" : entries(screen).stream().map(e -> e.instruction.getId() + " " + e.instruction.getData()).toList());
+		}
+
+		private static void click(com.simibubi.create.content.trains.schedule.ScheduleScreen screen, int x, int y) {
+			screen.mouseClicked(screen.getGuiLeft() + x, screen.getGuiTop() + y, 0);
+		}
+
+		private static boolean editing(com.simibubi.create.content.trains.schedule.ScheduleScreen screen) {
+			return field(screen, "editingDestination") != null || field(screen, "editingCondition") != null;
+		}
+
+		private static List<com.simibubi.create.content.trains.schedule.ScheduleEntry> entries(com.simibubi.create.content.trains.schedule.ScheduleScreen screen) {
+			return ((com.simibubi.create.content.trains.schedule.Schedule) field(screen, "schedule")).entries;
+		}
+
+		private static Object field(Object screen, String name) {
+			try {
+				var field = com.simibubi.create.content.trains.schedule.ScheduleScreen.class.getDeclaredField(name);
+				field.setAccessible(true);
+				return field.get(screen);
+			} catch (ReflectiveOperationException e) {
+				throw new IllegalStateException(e);
+			}
+		}
+
+		private static void escape(Minecraft mc) {
+			mc.keyboardHandler.keyPress(mc.getWindow().getWindow(), com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE, 0, 1, 0);
 		}
 	}
 
